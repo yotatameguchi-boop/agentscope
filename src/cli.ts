@@ -9,8 +9,10 @@ import { maskSecrets } from './util/protect.js';
 const EXIT_ERROR = 2;
 
 // `agentscope scan | head` のように読み手が先に終わっても、スタックトレースを出さずに終える
+// macOS では読み手が閉じたときに EPIPE ではなく ENOTCONN になることがある（CI の macOS ランナーで発生）
+const READER_CLOSED = new Set(['EPIPE', 'ENOTCONN']);
 process.stdout.on('error', (err: NodeJS.ErrnoException) => {
-  if (err.code === 'EPIPE') process.exit(0);
+  if (err.code && READER_CLOSED.has(err.code)) process.exit(0);
   throw err;
 });
 
