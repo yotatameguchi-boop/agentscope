@@ -28,7 +28,7 @@ export interface CollectOptions {
 }
 
 /** エージェントの起動を含みうるか（読み込んだ行を絞り込むための粗い判定） */
-const MENTIONS_AGENT = /\b(?:claude|cursor-agent|agent|claude-code)\b/;
+const MENTIONS_AGENT = /\b(?:claude|cursor-agent|agent|claude-code|codex)\b/;
 
 const MAX_WORKFLOW_FILES = 200;
 

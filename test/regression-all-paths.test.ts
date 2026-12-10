@@ -29,6 +29,8 @@ describe('回帰: すべての入力経路で秘密情報を出力しない', ()
       '.github/workflows/ci.yml': `env:\n  ANTHROPIC_API_KEY: ${K}\njobs:\n  a:\n    steps:\n      - run: agent --sandbox ${G} --api-key ${K}\n`,
       '.devcontainer/devcontainer.json': json({ containerEnv: { HTTPS_PROXY: `http://u:${K}@proxy` }, postCreateCommand: `claude --settings '{"env":{"X_TOKEN":"${G}"}}'` }),
       Makefile: `ai:\n\tclaude --setting-sources ${K}\n`,
+      '.codex/config.toml': `sandbox_mode = "${K}"\n[sandbox_workspace_write]\nwritable_roots = ["/tmp/${G}"]\n[mcp_servers.${G}]\ncommand = "/opt/${K}/bin"\nenv = { T = "${K}" }\nhttp_headers = { "${K}" = "${G}" }\n`,
+      '.codex/rules/default.rules': `prefix_rule(pattern = ["echo", "${K}"], decision = "allow")\n`,
     });
     // シェルの設定ファイル（-g）の経路は test/env.test.ts と test/launch.test.ts で確認している
     const before = process.env.CURSOR_API_KEY;
@@ -42,6 +44,7 @@ describe('回帰: すべての入力経路で秘密情報を出力しない', ()
             'node', 'a', 'scan', root, '--format', format, '--lang', lang, '-e',
             '--launch', `ANTHROPIC_API_KEY=${K} claude --mcp-config '{"mcpServers":{"x":{"command":"node","env":{"T":"${G}"}}}}'`,
             '--launch', `claude --add-dir ${G}`,
+            '--launch', `codex -s ${K} --add-dir /tmp/${G} -c model_providers.x.key="${K}"`,
           ]);
           expect(out, `${lang}/${format}`).not.toContain(K);
           expect(out, `${lang}/${format}`).not.toContain(G);

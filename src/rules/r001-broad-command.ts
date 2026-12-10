@@ -102,8 +102,8 @@ export function classifyCommand(spec: string | undefined, prefixMatch: boolean):
 
 function check(r: PermissionRule): { level: RiskLevel; reason: Text } | undefined {
   if (r.effect !== 'allow' || r.category !== 'command') return undefined;
-  // Claude Code はワイルドカードの位置で判定し、Cursor（terminalAllowlist / CLI の Shell）は前方一致で判定する
-  return classifyCommand(r.specifier, r.agent === 'cursor');
+  // Claude Code はワイルドカードの位置で判定し、Cursor（terminalAllowlist / CLI の Shell）と Codex（prefix_rule）は前方一致で判定する
+  return classifyCommand(r.specifier, r.agent !== 'claude-code');
 }
 
 export const r001: SecurityRule = {
@@ -126,7 +126,12 @@ export const r001: SecurityRule = {
           pointer: r.source.pointer,
           evidence: redactIfSecret(r.raw),
           recommendation:
-            r.agent === 'claude-code'
+            r.agent === 'codex'
+              ? tx(
+                  'prefix_rule の pattern には ["git", "status"] のようにサブコマンドまで含めてください。破壊的な操作は decision = "prompt" か "forbidden" にしてください。',
+                  'Include the subcommand in the prefix_rule pattern, such as ["git", "status"], and use decision = "prompt" or "forbidden" for destructive operations.',
+                )
+              : r.agent === 'claude-code'
               ? tx(
                   '「Bash(npm run test *)」のようにサブコマンドまで含めた具体的なルールに置き換え、破壊的な操作は ask か deny に入れてください。',
                   'Replace it with specific rules that include the subcommand, such as "Bash(npm run test *)", and put destructive operations in ask or deny.',

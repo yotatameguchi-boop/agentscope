@@ -9,14 +9,15 @@ import { localizeResult, scan } from './scan.js';
 import { RISK_ORDER, type AgentId, type LocalizedScanResult, type RiskLevel } from './types.js';
 import { VERSION } from './version.js';
 
-const AGENT_MAP: Record<'claude' | 'cursor' | 'all', AgentId[]> = {
+const AGENT_MAP: Record<'claude' | 'cursor' | 'codex' | 'all', AgentId[]> = {
   claude: ['claude-code'],
   cursor: ['cursor'],
-  all: ['claude-code', 'cursor'],
+  codex: ['codex'],
+  all: ['claude-code', 'cursor', 'codex'],
 };
 
 const ScanCliOptions = z.object({
-  agent: z.enum(['claude', 'cursor', 'all']),
+  agent: z.enum(['claude', 'cursor', 'codex', 'all']),
   format: z.enum(['text', 'json', 'sarif', 'markdown']),
   failOn: z.enum(['high', 'medium', 'low', 'info', 'none']),
   ignoreFile: z.union([z.string(), z.literal(false)]).optional(),
@@ -31,7 +32,7 @@ const ScanCliOptions = z.object({
 const HELP = {
   ja: {
     program:
-      'AIエージェント（Claude Code / Cursor）の権限設定を静的に分析し、リスクを表示します。\n設定ファイルは読み取るだけで、変更・実行・外部送信は行いません。',
+      'AIエージェント（Claude Code / Cursor / Codex CLI）の権限設定を静的に分析し、リスクを表示します。\n設定ファイルは読み取るだけで、変更・実行・外部送信は行いません。',
     version: 'バージョンを表示する',
     help: 'ヘルプを表示する',
     helpCommand: 'コマンドのヘルプを表示する',
@@ -39,7 +40,7 @@ const HELP = {
     dir: '分析するディレクトリ',
     agent: '対象エージェント',
     format: '出力形式',
-    global: 'ユーザー単位の設定（~/.claude, ~/.claude.json の MCP 設定, ~/.cursor）も分析する',
+    global: 'ユーザー単位の設定（~/.claude, ~/.claude.json の MCP 設定, ~/.cursor, ~/.codex）と組織の管理設定も分析する',
     noColor: '色を付けずに表示する',
     lang: '表示言語（既定: 環境の言語設定から判定）',
     launch: '起動コマンドを文字列で渡して、起動時のオプションも分析する（実行はしない。複数指定可）',
@@ -51,7 +52,7 @@ const HELP = {
   },
   en: {
     program:
-      'Statically analyzes the permission settings of AI agents (Claude Code / Cursor) and reports risks.\nConfiguration files are only read: nothing is modified, executed, or sent anywhere.',
+      'Statically analyzes the permission settings of AI agents (Claude Code / Cursor / Codex CLI) and reports risks.\nConfiguration files are only read: nothing is modified, executed, or sent anywhere.',
     version: 'show the version',
     help: 'show help',
     helpCommand: 'show help for a command',
@@ -59,7 +60,7 @@ const HELP = {
     dir: 'directory to analyze',
     agent: 'agent to analyze',
     format: 'output format',
-    global: 'also analyze user-level settings (~/.claude, MCP settings in ~/.claude.json, ~/.cursor)',
+    global: 'also analyze user-level settings (~/.claude, MCP settings in ~/.claude.json, ~/.cursor, ~/.codex) and organization-managed settings',
     noColor: 'disable colors',
     lang: 'output language (default: detected from the environment locale)',
     launch: 'also analyze launch options by passing a launch command as a string (never executed; repeatable)',
@@ -126,7 +127,7 @@ export function buildProgram(io: ProgramIO = defaultIO, lang: Lang = detectLang(
     .command('scan')
     .description(t.scan)
     .argument('[dir]', t.dir, '.')
-    .addOption(new Option('-a, --agent <agent>', t.agent).choices(['claude', 'cursor', 'all']).default('all'))
+    .addOption(new Option('-a, --agent <agent>', t.agent).choices(['claude', 'cursor', 'codex', 'all']).default('all'))
     .addOption(new Option('-f, --format <format>', t.format).choices(['text', 'json', 'sarif', 'markdown']).default('text'))
     .addOption(new Option('--fail-on <level>', t.failOn).choices(['high', 'medium', 'low', 'info', 'none']).default('none'))
     .option('--ignore-file <path>', t.ignoreFile)

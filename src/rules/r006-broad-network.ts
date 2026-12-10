@@ -57,6 +57,24 @@ export const r006: SecurityRule = {
         recommendation: tx('sandbox.network.allowedDomains には必要なドメインだけを列挙してください。', 'List only the domains you need in sandbox.network.allowedDomains.'),
       }));
     }
+    for (const s of ctx.settings) {
+      if (s.agent !== 'codex' || s.key !== 'sandbox_workspace_write.network_access' || s.value !== 'true') continue;
+      out.push(finding(rule, {
+        level: 'MEDIUM',
+        agent: s.agent,
+        reason: tx(
+          'workspace-write サンドボックス内のコマンドが、通信先の限定なしで外部と通信できます',
+          'Commands in the workspace-write sandbox can reach any network destination',
+        ),
+        file: s.source.file,
+        pointer: s.source.pointer,
+        evidence: `${s.key}: true`,
+        recommendation: tx(
+          'network_access を外し、通信が必要なら権限プロファイルの network.domains で通信先を限定してください。',
+          'Remove network_access, and if network access is needed, restrict destinations with network.domains in a permission profile.',
+        ),
+      }));
+    }
     return out;
   },
 };

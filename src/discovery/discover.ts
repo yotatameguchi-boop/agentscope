@@ -28,6 +28,23 @@ export interface DiscoverOptions {
   managedDir?: string;
   /** macOS の構成プロファイル（com.anthropic.claudecode の managed preferences）の候補 */
   mdmPaths?: string[];
+  /** Codex CLI の管理者の制約ファイル（requirements.toml） */
+  codexRequirementsPath?: string;
+}
+
+/** .codex/rules/ から読む .rules ファイルの上限。決まった1ディレクトリだけを、再帰せずに読む */
+const MAX_RULE_FILES = 100;
+
+async function ruleFiles(dir: string): Promise<string[]> {
+  try {
+    return (await fs.readdir(dir))
+      .filter((n) => n.endsWith('.rules') && !n.startsWith('.'))
+      .sort()
+      .slice(0, MAX_RULE_FILES)
+      .map((n) => path.join(dir, n));
+  } catch {
+    return [];
+  }
 }
 
 /** managed-settings.d/ に置ける分割ファイルの上限。決まった1ディレクトリだけを、再帰せずに読む */
@@ -73,6 +90,17 @@ export async function discoverCandidates(opts: DiscoverOptions): Promise<Candida
         { agent: 'cursor', kind: 'cursor-permissions', scope: 'user', path: p(home, '.cursor', 'permissions.json') },
         { agent: 'cursor', kind: 'cursor-cli', scope: 'user', path: p(home, '.cursor', 'cli-config.json') },
       );
+    }
+  }
+
+  if (opts.agents.includes('codex')) {
+    // プロジェクトの .codex/ は信頼済みのプロジェクトでだけ読み込まれる（https://developers.openai.com/codex/config-basic）
+    out.push({ agent: 'codex', kind: 'codex-config', scope: 'project', path: p(root, '.codex', 'config.toml'), confineTo: root });
+    for (const f of await ruleFiles(p(root, '.codex', 'rules'))) out.push({ agent: 'codex', kind: 'codex-rules', scope: 'project', path: f, confineTo: root });
+    if (opts.includeGlobal) {
+      out.push({ agent: 'codex', kind: 'codex-config', scope: 'user', path: p(home, '.codex', 'config.toml') });
+      for (const f of await ruleFiles(p(home, '.codex', 'rules'))) out.push({ agent: 'codex', kind: 'codex-rules', scope: 'user', path: f });
+      if (opts.codexRequirementsPath) out.push({ agent: 'codex', kind: 'codex-requirements', scope: 'managed', path: opts.codexRequirementsPath });
     }
   }
 

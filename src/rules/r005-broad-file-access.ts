@@ -130,6 +130,33 @@ export const r005: SecurityRule = {
         }));
       }
     }
+
+    // Codex CLI: workspace-write サンドボックスで書き込める場所を追加する設定（設定ファイルの writable_roots と、起動オプションの --add-dir）
+    for (const s of ctx.settings) {
+      if (s.agent !== 'codex' || s.key !== 'sandbox_workspace_write.writable_roots' || typeof s.value !== 'string') continue;
+      const v = s.value.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+      const home = ctx.home?.replace(/\\/g, '/').replace(/\/+$/, '');
+      const sensitive = SENSITIVE_WRITE.find((x) => x.re.test(v)) ?? SENSITIVE_READ.find((x) => x.re.test(v));
+      const machineWide = v === '' || v === '/' || v === '~' || v === '$HOME' || /^[a-zA-Z]:$/.test(v) || (home !== undefined && v === home);
+      if (!machineWide && !sensitive) continue;
+      out.push(finding(rule, {
+        level: machineWide ? 'HIGH' : 'MEDIUM',
+        agent: s.agent,
+        reason: machineWide
+          ? tx(
+              `サンドボックス内のコマンドが「${s.value}」に書き込めます。ファイルシステム全体またはホーム全体が書き換えの対象になります`,
+              `Sandboxed commands can write to "${s.value}", which puts the entire filesystem or home directory in scope`,
+            )
+          : tx(
+              `サンドボックス内のコマンドが${sensitive!.label.ja}（${s.value}）に書き込めます`,
+              `Sandboxed commands can write to ${sensitive!.label.en} (${s.value})`,
+            ),
+        file: s.source.file,
+        pointer: s.source.pointer,
+        evidence: `${s.key}: ${s.value}`,
+        recommendation: tx('書き込みが必要なディレクトリだけを writable_roots（または --add-dir）に指定してください。', 'Specify only the directories that need writes in writable_roots (or --add-dir).'),
+      }));
+    }
     return out;
   },
 };

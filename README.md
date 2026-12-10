@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-A CLI that **statically analyzes the permission settings of AI coding agents (Claude Code / Cursor) and surfaces security risks**.
+A CLI that **statically analyzes the permission settings of AI coding agents (Claude Code / Cursor / Codex CLI) and surfaces security risks**.
 
 It only reads configuration files. It never starts the agent or any MCP server, never runs configured commands, and never sends anything over the network.
 
@@ -39,6 +39,7 @@ agentscope scan                    # analyze the current directory
 agentscope scan path/to/project    # analyze another directory
 agentscope scan --agent claude     # Claude Code settings only
 agentscope scan --agent cursor     # Cursor settings only
+agentscope scan --agent codex      # Codex CLI settings only
 agentscope scan --format json      # JSON output
 agentscope scan --include-global   # also analyze user-level settings
 agentscope scan --lang en          # English output
@@ -192,10 +193,14 @@ Missing files are skipped without error. AgentScope does not walk directories; i
 | Cursor | `~/.cursor/permissions.json` | user-wide | `-g` | same as above |
 | Cursor | `.cursor/cli.json` | project, shared | yes | Cursor CLI `permissions.allow` / `deny` (`Shell` / `Read` / `Write` / `WebFetch` / `Mcp`) |
 | Cursor | `~/.cursor/cli-config.json` | user-wide | `-g` | same as above (other CLI preferences are skipped) |
+| Codex CLI | `.codex/config.toml` | project, shared | yes | `sandbox_mode`, `approval_policy` (including `granular`), `approvals_reviewer`, `default_permissions`, `web_search`, `[sandbox_workspace_write]`, `shell_environment_policy`, `[mcp_servers.*]`. Codex loads it only for trusted projects; keys that Codex ignores in project config (`notify`, `profiles`, `model_providers`, …) are listed as not analyzed |
+| Codex CLI | `.codex/rules/*.rules` | project, shared | yes | `prefix_rule(pattern=…, decision=…)` (`allow` / `prompt` / `forbidden`). Only string-literal `prefix_rule` calls are read; any other Starlark is listed as not analyzed. The file is never executed |
+| Codex CLI | `~/.codex/config.toml`, `~/.codex/rules/*.rules` | user-wide | `-g` | same as above, plus the trust level of the target directory in `[projects."<path>"]` (other project paths are never shown) |
+| Codex CLI | `/etc/codex/requirements.toml` (`%ProgramData%\OpenAI\Codex\requirements.toml` on Windows) | organization-managed | `-g` | `allowed_sandbox_modes`, `allowed_approval_policies`, `allowed_approvals_reviewers`, `allowed_web_search_modes`, `allowed_permission_profiles`; values they forbid are marked `ignored` |
 | Claude Code | `~/.claude/remote-settings.json` (local cache of server-managed settings), the macOS configuration profile `/Library/Managed Preferences/[<user>/]com.anthropic.claudecode.plist` (XML or binary, read without `plutil`) | organization-managed | `-g` | see [Organization-managed settings](#organization-managed-settings) |
 | Claude Code | `managed-settings.json`, `managed-settings.d/*.json`, `managed-mcp.json` | organization-managed | `-g` | in `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux / WSL), `C:\Program Files\ClaudeCode\` (Windows). Highest precedence. As in Claude Code, `managed-settings.json` is merged first and then `managed-settings.d/*.json` in name order (hidden files skipped): single values from a later file win, lists are combined, and `env` / `sandbox` merge key by key |
 
-Both JSON and JSONC (comments, trailing commas) are supported.
+Both JSON and JSONC (comments, trailing commas) are supported. Codex CLI files are TOML.
 
 ### Launch options
 
@@ -210,12 +215,13 @@ Launch options such as `claude --dangerously-skip-permissions` or `agent --force
 | `.github/workflows/*.yml` `run:` lines and the `claude_args:` input of `anthropics/claude-code-action` | by default |
 | `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zprofile`, `~/.config/fish/config.fish` (aliases and commands) | with `-g` |
 
-Option parsing stops at `--`; anything after it is treated as a positional argument. Recognized invocations are `claude`, `npx @anthropic-ai/claude-code`, `agent`, and `cursor-agent`, also behind `env`, `exec`, `timeout`, and leading `VAR=value` assignments.
+Option parsing stops at `--`; anything after it is treated as a positional argument. Recognized invocations are `claude`, `npx @anthropic-ai/claude-code`, `agent`, `cursor-agent`, `codex`, and `npx @openai/codex`, also behind `env`, `exec`, `timeout`, and leading `VAR=value` assignments.
 
 | Agent | Options analyzed |
 | --- | --- |
 | Claude Code | `--permission-mode`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--allowedTools`, `--disallowedTools`, `--add-dir`, `--settings` (inline JSON or a file inside the target directory), `--mcp-config` (same), `--tools`, `--setting-sources`, `--strict-mcp-config`, `--bare`, `--safe-mode`, `--restricted` |
 | Cursor (`agent`) | `--force` / `--yolo`, `--approve-mcps`, `--sandbox`, `--trust`, `--api-key` (value never shown) |
+| Codex CLI (`codex`) | `--yolo` / `--dangerously-bypass-approvals-and-sandbox`, `-s` / `--sandbox`, `-a` / `--ask-for-approval`, `--approve-for-me`, `--add-dir`, `--search`, `-c key=value` for the keys above (other overrides are listed as not analyzed, without their values), `-p` / `--profile`, `--dangerously-bypass-hook-trust` |
 
 Launch options are treated as a separate scope, `cli`:
 
@@ -261,6 +267,8 @@ Both agents' settings are converted into a common format (`PermissionRule`), whi
 | Deny | `permissions.deny` | (none) | `permissions.deny` (wins over allow) |
 | Hints | (none) | `autoRun.allow_instructions` / `block_instructions` (non-binding hints for a classifier; kept apart as `guidance-allow` / `guidance-block`) | (none) |
 
+Codex CLI is different again: `sandbox_mode` decides what commands can touch and `approval_policy` decides when Codex asks. `prefix_rule` entries in `.rules` files become command rules (`allow` → allow, `prompt` → ask, `forbidden` → deny, matched by prefix; the strictest matching rule wins). Alternatives such as `["git", ["status", "diff"]]` are expanded into one rule each (up to 32).
+
 ### Organization-managed settings
 
 Claude Code reads managed settings from several sources, ranked server-managed > MDM (macOS configuration profile / Windows HKLM registry) > files. By default (`"first-wins"`), only the highest-ranked source that has a policy key is used; with `managedSourcesBehavior: "merge"` in the top source, every source is used and higher-ranked values win. AgentScope follows the same rules:
@@ -289,14 +297,15 @@ Only cases that are certain are treated as neutralized. When a deny rule covers 
 | --- | --- | --- |
 | R001 | Broad command execution is auto-approved (`Bash`, `Bash(python3 *)`, `Bash(python3 -c *)`, `Bash(npm exec *)`, `Bash(timeout *)`, `bash` in Cursor, Cursor CLI `Shell(*)`, etc.) | HIGH / MEDIUM |
 | R002 | All MCP tools are auto-approved (`mcp__server`, `*:*`, `enableAllProjectMcpServers`, etc.) | HIGH / MEDIUM / INFO |
-| R003 | Permission checks are significantly relaxed (`defaultMode: bypassPermissions`, `skipDangerousModePermissionPrompt`, etc.) | HIGH / MEDIUM / LOW |
+| R003 | Permission checks are significantly relaxed (`defaultMode: bypassPermissions`, `skipDangerousModePermissionPrompt`, Codex `sandbox_mode = "danger-full-access"`, `approval_policy = "never"`, `--yolo`, etc.) | HIGH / MEDIUM / LOW |
 | R004 | Credential-like strings written directly (known token formats, key names, credentials in URLs) | HIGH / MEDIUM |
-| R005 | Broad file access is allowed (`Edit` without a path, `Read(~/**)`, edits to `.claude/**`, `.github/workflows/**`, reading `~/.aws`, etc.) | HIGH / MEDIUM / LOW |
-| R006 | Network access to any destination is allowed (`WebFetch`, `WebFetch(domain:*)`, `"*"` in `sandbox.network.allowedDomains`, Cursor CLI `WebFetch(*)`) | MEDIUM |
+| R005 | Broad file access is allowed (`Edit` without a path, `Read(~/**)`, edits to `.claude/**`, `.github/workflows/**`, reading `~/.aws`, Codex `writable_roots` / `--add-dir` covering home or sensitive paths, etc.) | HIGH / MEDIUM / LOW |
+| R006 | Network access to any destination is allowed (`WebFetch`, `WebFetch(domain:*)`, `"*"` in `sandbox.network.allowedDomains`, Cursor CLI `WebFetch(*)`, Codex `sandbox_workspace_write.network_access = true`) | MEDIUM |
 | R007 | Environment variables that turn off safety checks or change the API endpoint (see [Environment variables](#environment-variables)) | HIGH / MEDIUM / LOW / INFO |
 | R008 | Organization-managed settings are not applied correctly (Claude Code refuses to start, or the policy cannot be read) | MEDIUM / LOW |
 | I001 | States that the actual tool list of MCP servers is not verified | INFO |
 | I002 | States that Cursor IDE settings (such as Run Mode) are not verified | INFO |
+| I005 | States what could not be checked for Codex CLI: project trust (without `-g`), requirements delivered by MDM or the cloud, profiles | INFO |
 | I003 | States that automatically executed commands are configured (hooks, `statusLine`, `apiKeyHelper`, etc.); their contents are not shown | INFO |
 | I004 | Lists organization-managed settings sources found and in effect, and what could not be checked (with `-g`) | INFO |
 
@@ -323,6 +332,7 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
   - The Windows registry (`HKLM` / `HKCU` `SOFTWARE\Policies\ClaudeCode`), because reading it requires running an external command or a native module; the latest server-managed payload (only the local cache is read, and AgentScope never uses the network); Cursor team admin settings
   - Launch options and environment variables that are not found in the locations above (for example typed directly in a terminal) unless you pass them with `--launch` or `--include-env`; environment variables outside the catalog
   - Cursor IDE settings (Run Mode, allowlists registered in the settings UI)
+  - Codex CLI: requirements delivered by macOS MDM (`com.openai.codex`) or the cloud, profiles (`[profiles.*]` / `--profile`), permission profiles (`[permissions.*]`), the meaning of `default_tools_approval_mode` for MCP servers, Starlark beyond literal `prefix_rule` calls, `$CODEX_HOME` other than `~/.codex`
   - The tools MCP servers actually provide, and what they can reach
   - The contents of plugins, hooks, `apiKeyHelper`, and other commands
 - Precedence is resolved only for certain cases (see [Precedence and effectiveness](#precedence-and-effectiveness)). Partial overlaps between rules, and command-line flags, are not taken into account
@@ -331,6 +341,7 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
 - The rules follow each agent's official documentation (last checked December 10, 2026):
   - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions) / [Environment variables](https://code.claude.com/docs/en/env-vars) / [CLI reference](https://code.claude.com/docs/en/cli-reference)
   - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp). As of December 2026 these URLs redirect to docs.grok.com (Grok Build). `permissions.json` and `mcp.json` are still documented there, but `cli.json` / `cli-config.json` of the Cursor CLI could not be found, so they are still analyzed per the October 2026 specification (reported by I002)
+  - Codex CLI: [Configuration reference](https://developers.openai.com/codex/config-reference) / [Approvals and security](https://developers.openai.com/codex/agent-approvals-security) / [Rules](https://developers.openai.com/codex/agent-configuration/rules) / [Managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) / [CLI reference](https://developers.openai.com/codex/cli/reference)
 
 ## JSON output
 
@@ -379,6 +390,7 @@ src/
   discovery/discover.ts    Config Discovery: lists candidate locations
   parsers/claude.ts        Claude Code parser
   parsers/cursor.ts        Cursor parser
+  parsers/codex.ts         Codex CLI parser (config.toml / .rules / requirements.toml)
   parsers/common.ts        shared logic such as MCP server definitions
   rules/r00x-*.ts          Security Rule Engine: one check per file
   report/terminal.ts|json.ts  Report Generator

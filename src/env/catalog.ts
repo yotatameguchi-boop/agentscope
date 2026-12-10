@@ -3,7 +3,8 @@ import type { AgentId, RiskLevel } from '../types.js';
 
 /**
  * 権限・安全性に関わる環境変数の一覧。
- * 仕様: https://code.claude.com/docs/en/env-vars , https://cursor.com/docs/cli/reference/authentication
+ * 仕様: https://code.claude.com/docs/en/env-vars , https://cursor.com/docs/cli/reference/authentication ,
+ *       https://developers.openai.com/codex/config-file/environment-variables
  *
  * 値の扱い（display）:
  * - secret: 値は保持も表示もしない（「設定あり」だけ）
@@ -91,6 +92,8 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
   ANTHROPIC_CUSTOM_HEADERS: credential(),
   MCP_CLIENT_SECRET: credential(),
   CURSOR_API_KEY: credential('cursor'),
+  CODEX_API_KEY: credential('codex'),
+  CODEX_ACCESS_TOKEN: credential('codex'),
 
   // API の接続先
   ANTHROPIC_BASE_URL: baseUrl('ANTHROPIC_BASE_URL'),
@@ -199,6 +202,27 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
   CLAUDE_CODE_CERT_STORE: { agent: 'claude-code', display: 'flag' },
   CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: { agent: 'claude-code', display: 'flag' },
   CLAUDE_CODE_TMPDIR: { agent: 'claude-code', display: 'path', ignoredInProjectEnv: true },
+  CODEX_HOME: {
+    agent: 'codex',
+    display: 'path',
+    risk: (v) => ({
+      level: 'INFO',
+      reason: tx(
+        `CODEX_HOME により、Codex CLI の設定は ${v} から読まれます。AgentScope が -g で読む ~/.codex の内容とは異なる可能性があります`,
+        `CODEX_HOME makes Codex CLI read its config from ${v}, which may differ from ~/.codex that AgentScope reads with -g`,
+      ),
+      recommendation: tx('そのディレクトリの config.toml と rules/ も確認してください。', 'Also review config.toml and rules/ in that directory.'),
+    }),
+  },
+  CODEX_CA_CERTIFICATE: {
+    agent: 'codex',
+    display: 'path',
+    risk: (v) => ({
+      level: 'INFO',
+      reason: tx(`Codex CLI は追加の CA 証明書（${v}）を信頼します。`, `Codex CLI trusts an extra CA certificate (${v}).`),
+      recommendation: tx('意図した証明書であることを確認してください。', 'Make sure it is the certificate you intended.'),
+    }),
+  },
   HTTPS_PROXY: { agent: 'claude-code', display: 'url' },
   HTTP_PROXY: { agent: 'claude-code', display: 'url' },
 

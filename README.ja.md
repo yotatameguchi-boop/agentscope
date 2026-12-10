@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-AIコーディングエージェント（Claude Code / Cursor）の **権限設定を静的に分析し、セキュリティ上のリスクを可視化する** CLI ツールです。
+AIコーディングエージェント（Claude Code / Cursor / Codex CLI）の **権限設定を静的に分析し、セキュリティ上のリスクを可視化する** CLI ツールです。
 
 設定ファイルを読むだけで、エージェントや MCP サーバーの起動、設定されたコマンドの実行、外部への送信は行いません。
 
@@ -39,6 +39,7 @@ agentscope scan                    # カレントディレクトリの設定を�
 agentscope scan path/to/project    # ディレクトリを指定
 agentscope scan --agent claude     # Claude Code の設定だけ
 agentscope scan --agent cursor     # Cursor の設定だけ
+agentscope scan --agent codex      # Codex CLI の設定だけ
 agentscope scan --format json      # JSON で出力
 agentscope scan --include-global   # ユーザー単位の設定も分析
 agentscope scan --launch "claude -p --dangerously-skip-permissions"   # 起動コマンドも分析（実行はしない）
@@ -191,10 +192,14 @@ AgentScope Security Report (v0.2.0)
 | Cursor | `~/.cursor/permissions.json` | ユーザー全体 | `-g` | 同上 |
 | Cursor | `.cursor/cli.json` | プロジェクト共有 | ○ | Cursor CLI の `permissions.allow` / `deny`（`Shell` / `Read` / `Write` / `WebFetch` / `Mcp`） |
 | Cursor | `~/.cursor/cli-config.json` | ユーザー全体 | `-g` | 同上（CLI の他の設定は読み飛ばす） |
+| Codex CLI | `.codex/config.toml` | プロジェクト共有 | ○ | `sandbox_mode`、`approval_policy`（`granular` を含む）、`approvals_reviewer`、`default_permissions`、`web_search`、`[sandbox_workspace_write]`、`shell_environment_policy`、`[mcp_servers.*]`。Codex は信頼済みのプロジェクトでだけ読み込む。プロジェクト設定では無視されるキー（`notify`、`profiles`、`model_providers` など）は未解析として表示 |
+| Codex CLI | `.codex/rules/*.rules` | プロジェクト共有 | ○ | `prefix_rule(pattern=…, decision=…)`（`allow` / `prompt` / `forbidden`）。文字列だけで書かれた `prefix_rule` を読み、それ以外の Starlark は未解析として表示。ファイルを実行することはない |
+| Codex CLI | `~/.codex/config.toml`、`~/.codex/rules/*.rules` | ユーザー全体 | `-g` | 同上。加えて `[projects."<パス>"]` のうち対象ディレクトリの信頼状態（他のプロジェクトのパスは表示しない） |
+| Codex CLI | `/etc/codex/requirements.toml`（Windows は `%ProgramData%\OpenAI\Codex\requirements.toml`） | 組織の管理設定 | `-g` | `allowed_sandbox_modes`、`allowed_approval_policies`、`allowed_approvals_reviewers`、`allowed_web_search_modes`、`allowed_permission_profiles`。許されていない値は `ignored` にする |
 | Claude Code | `~/.claude/remote-settings.json`（サーバー配信の管理設定のローカルキャッシュ）、macOS の構成プロファイル `/Library/Managed Preferences/[<ユーザー>/]com.anthropic.claudecode.plist`（XML・バイナリとも、`plutil` を使わずに読む） | 組織の管理設定 | `-g` | [組織の管理設定](#組織の管理設定)を参照 |
 | Claude Code | `managed-settings.json`、`managed-settings.d/*.json`、`managed-mcp.json` | 組織の管理設定 | `-g` | `/Library/Application Support/ClaudeCode/`（macOS）、`/etc/claude-code/`（Linux / WSL）、`C:\Program Files\ClaudeCode\`（Windows）。最優先。Claude Code と同じく `managed-settings.json` を先に、続いて `managed-settings.d/*.json` を名前順に合成します（隠しファイルは除外）。単一値は後のファイルが勝ち、リストは結合し、`env` / `sandbox` はキーごとに合成します |
 
-JSON と JSONC（コメント・末尾カンマ）の両方を読めます。
+JSON と JSONC（コメント・末尾カンマ）の両方を読めます。Codex CLI の設定は TOML です。
 
 ### 起動時のオプション
 
@@ -209,12 +214,13 @@ JSON と JSONC（コメント・末尾カンマ）の両方を読めます。
 | `.github/workflows/*.yml` の `run:` 行と、`anthropics/claude-code-action` の `claude_args:` 入力 | 既定 |
 | `~/.zshrc`、`~/.bashrc`、`~/.bash_profile`、`~/.profile`、`~/.zprofile`、`~/.config/fish/config.fish`（alias とコマンド） | `-g` 指定時 |
 
-オプションの解析は `--` で止め、それ以降は位置引数として扱います。認識する起動は `claude`、`npx @anthropic-ai/claude-code`、`agent`、`cursor-agent` です。`env`・`exec`・`timeout` や、先頭の `VAR=値` の代入を挟んでいても認識します。
+オプションの解析は `--` で止め、それ以降は位置引数として扱います。認識する起動は `claude`、`npx @anthropic-ai/claude-code`、`agent`、`cursor-agent`、`codex`、`npx @openai/codex` です。`env`・`exec`・`timeout` や、先頭の `VAR=値` の代入を挟んでいても認識します。
 
 | エージェント | 解析するオプション |
 | --- | --- |
 | Claude Code | `--permission-mode`、`--dangerously-skip-permissions`、`--allow-dangerously-skip-permissions`、`--allowedTools`、`--disallowedTools`、`--add-dir`、`--settings`（インライン JSON か対象ディレクトリ内のファイル）、`--mcp-config`（同）、`--tools`、`--setting-sources`、`--strict-mcp-config`、`--bare`、`--safe-mode`、`--restricted` |
 | Cursor（`agent`） | `--force` / `--yolo`、`--approve-mcps`、`--sandbox`、`--trust`、`--api-key`（値は表示しない） |
+| Codex CLI（`codex`） | `--yolo` / `--dangerously-bypass-approvals-and-sandbox`、`-s` / `--sandbox`、`-a` / `--ask-for-approval`、`--approve-for-me`、`--add-dir`、`--search`、上記のキーに対する `-c key=value`（それ以外の上書きは値を出さずに未解析として表示）、`-p` / `--profile`、`--dangerously-bypass-hook-trust` |
 
 起動オプションは `cli` という独立したスコープとして扱います。
 
@@ -260,6 +266,8 @@ JSON と JSONC（コメント・末尾カンマ）の両方を読めます。
 | 禁止 | `permissions.deny` | （なし） | `permissions.deny`（allow より優先） |
 | ヒント | （なし） | `autoRun.allow_instructions` / `block_instructions`（分類器へのヒントで強制力なし。`guidance-allow` / `guidance-block` として区別） | （なし） |
 
+Codex CLI はさらに別の仕組みで、`sandbox_mode` がコマンドの操作範囲を、`approval_policy` が承認を求めるタイミングを決めます。`.rules` の `prefix_rule` はコマンドのルールに変換します（`allow` → 許可、`prompt` → 確認、`forbidden` → 拒否。前方一致で、複数一致したら最も厳しいものが勝つ）。`["git", ["status", "diff"]]` のような候補は1つずつのルールに展開します（最大32件）。
+
 ### 組織の管理設定
 
 Claude Code は管理設定を複数の配布元から読みます。優先順位は サーバー配信 > MDM（macOS の構成プロファイル / Windows の HKLM レジストリ）> ファイル です。既定（`"first-wins"`）では、ポリシーのキーを持つ最上位の配布元だけが使われます。最上位の配布元に `managedSourcesBehavior: "merge"` があれば、すべての配布元を使い、上位の値が勝ちます。AgentScope も同じ規則で判定します。
@@ -288,14 +296,15 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
 | --- | --- | --- |
 | R001 | 広範囲のコマンド実行を自動承認する設定（`Bash`、`Bash(python3 *)`、`Bash(python3 -c *)`、`Bash(npm exec *)`、`Bash(timeout *)`、Cursor の `bash`、Cursor CLI の `Shell(*)` など） | HIGH / MEDIUM |
 | R002 | すべての MCP ツールを自動承認する設定（`mcp__server`、`*:*`、`enableAllProjectMcpServers` など） | HIGH / MEDIUM / INFO |
-| R003 | 権限チェックを大幅に緩和する設定（`defaultMode: bypassPermissions`、`skipDangerousModePermissionPrompt` など） | HIGH / MEDIUM / LOW |
+| R003 | 権限チェックを大幅に緩和する設定（`defaultMode: bypassPermissions`、`skipDangerousModePermissionPrompt`、Codex の `sandbox_mode = "danger-full-access"`・`approval_policy = "never"`・`--yolo` など） | HIGH / MEDIUM / LOW |
 | R004 | 認証情報らしき文字列の直書き（既知のトークン形式、キー名、URL 内の認証情報） | HIGH / MEDIUM |
-| R005 | 広範囲のファイル操作を許可する設定（パス限定のない `Edit`、`Read(~/**)`、`.claude/**` や `.github/workflows/**` の書き換え、`~/.aws` の読み取りなど） | HIGH / MEDIUM / LOW |
-| R006 | 任意の通信先へのアクセスを許可する設定（`WebFetch`、`WebFetch(domain:*)`、`sandbox.network.allowedDomains` の `"*"`、Cursor CLI の `WebFetch(*)`） | MEDIUM |
+| R005 | 広範囲のファイル操作を許可する設定（パス限定のない `Edit`、`Read(~/**)`、`.claude/**` や `.github/workflows/**` の書き換え、`~/.aws` の読み取り、ホームや重要なパスを含む Codex の `writable_roots` / `--add-dir` など） | HIGH / MEDIUM / LOW |
+| R006 | 任意の通信先へのアクセスを許可する設定（`WebFetch`、`WebFetch(domain:*)`、`sandbox.network.allowedDomains` の `"*"`、Cursor CLI の `WebFetch(*)`、Codex の `sandbox_workspace_write.network_access = true`） | MEDIUM |
 | R007 | 安全機能や通信先を変える環境変数（[環境変数](#環境変数)を参照） | HIGH / MEDIUM / LOW / INFO |
 | R008 | 組織の管理設定が正しく適用されない（Claude Code が起動を拒否する、管理設定を読めない） | MEDIUM / LOW |
 | I001 | MCP サーバーの実際のツール一覧は未検証であることの明示 | INFO |
 | I002 | Cursor の IDE 側設定（Run Mode など）は未検証であることの明示 | INFO |
+| I005 | Codex CLI で確認できなかった範囲の明示（`-g` なしでのプロジェクトの信頼状態、MDM・クラウドから配布される requirements、プロファイル） | INFO |
 | I003 | 自動実行されるコマンド（フック、`statusLine`、`apiKeyHelper` など）が設定されていることの明示。中身は表示しない | INFO |
 | I004 | 組織の管理設定の配布元（見つかったもの・使われるもの・確認できなかった範囲）を示す（`-g` 指定時） | INFO |
 
@@ -322,6 +331,7 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
   - Windows のレジストリ（`HKLM` / `HKCU` の `SOFTWARE\Policies\ClaudeCode`。読むには外部コマンドかネイティブモジュールが必要なため）、サーバー配信の最新の内容（ローカルのキャッシュだけを読み、通信はしません）、Cursor のチーム管理者設定
   - 上記の場所に書かれていない起動オプション・環境変数（ターミナルで直接入力したものなど）。`--launch` や `--include-env` を使えば分析できます。一覧にない環境変数
   - Cursor の IDE 設定（Run Mode、設定画面で登録した許可リスト）
+  - Codex CLI: macOS の MDM（`com.openai.codex`）やクラウドから配布される requirements、プロファイル（`[profiles.*]` / `--profile`）、権限プロファイル（`[permissions.*]`）、MCP サーバーの `default_tools_approval_mode` の意味、`prefix_rule` 以外の Starlark、`~/.codex` 以外の `$CODEX_HOME`
   - MCP サーバーが実際に提供するツールと、その操作範囲
   - プラグイン、フック、`apiKeyHelper` などのコマンドの中身
 - 優先順位は確実に言える場合だけ解決します（[優先順位と有効性](#優先順位と有効性)を参照）。ルールの部分的な重なりや、起動時のオプションは考慮しません
@@ -330,6 +340,7 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
 - 仕様は各エージェントの公式ドキュメントに基づきます（最終確認: 2026年12月10日）
   - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions) / [Environment variables](https://code.claude.com/docs/en/env-vars) / [CLI reference](https://code.claude.com/docs/en/cli-reference)
   - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp)。2026年12月時点でこれらの URL は docs.grok.com（Grok Build）に転送されます。`permissions.json` と `mcp.json` の記載は転送先にもありますが、Cursor CLI の `cli.json` / `cli-config.json` は記載を確認できなかったため、2026年10月時点の仕様のまま解析しています（I002 で表示します）
+  - Codex CLI: [Configuration reference](https://developers.openai.com/codex/config-reference) / [Approvals and security](https://developers.openai.com/codex/agent-approvals-security) / [Rules](https://developers.openai.com/codex/agent-configuration/rules) / [Managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) / [CLI reference](https://developers.openai.com/codex/cli/reference)
 
 ## JSON 出力
 
@@ -378,6 +389,7 @@ src/
   discovery/discover.ts    Config Discovery：決まった場所の候補を列挙
   parsers/claude.ts        Claude Code パーサー
   parsers/cursor.ts        Cursor パーサー
+  parsers/codex.ts         Codex CLI パーサー（config.toml / .rules / requirements.toml）
   parsers/common.ts        MCP サーバー定義など共通処理
   rules/r00x-*.ts          Security Rule Engine：検査ルール（1ルール1ファイル）
   report/terminal.ts|json.ts  Report Generator

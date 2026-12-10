@@ -45,6 +45,67 @@ function cursorLaunchFinding(key: string, value: string): Pick<Finding, 'level' 
   return undefined;
 }
 
+/** Codex CLI のサンドボックス・承認の設定。https://developers.openai.com/codex/agent-approvals-security */
+function codexFinding(key: string, value: string): Pick<Finding, 'level' | 'reason' | 'recommendation'> | undefined {
+  if ((key === 'sandbox_mode' && value === 'danger-full-access') || (key === 'default_permissions' && value === ':danger-full-access')) {
+    return {
+      level: 'HIGH',
+      reason: tx(
+        'サンドボックスが無効（danger-full-access）で、コマンドがファイルシステム全体と通信に制限なくアクセスできます',
+        'The sandbox is off (danger-full-access), so commands have unrestricted access to the whole filesystem and the network',
+      ),
+      recommendation: tx(
+        'sandbox_mode は workspace-write にし、danger-full-access はコンテナや VM など外側で隔離された環境でのみ使ってください。',
+        'Use workspace-write for sandbox_mode, and use danger-full-access only in environments isolated from the outside, such as containers or VMs.',
+      ),
+    };
+  }
+  if (key === 'yolo' && value === 'true') {
+    return {
+      level: 'HIGH',
+      reason: tx(
+        '起動オプション --dangerously-bypass-approvals-and-sandbox（--yolo）により、承認もサンドボックスもなしでコマンドが実行されます',
+        'The --dangerously-bypass-approvals-and-sandbox (--yolo) launch option runs commands with no approvals and no sandbox',
+      ),
+      recommendation: tx(
+        'このオプションは外側で隔離された環境でのみ使い、通常は --sandbox workspace-write を使ってください。',
+        'Use this option only in an externally isolated environment; normally use --sandbox workspace-write.',
+      ),
+    };
+  }
+  if (key === 'approval_policy' && value === 'never') {
+    return {
+      level: 'MEDIUM',
+      reason: tx(
+        '承認の方針が never で、サンドボックスの外に出る操作も含めて承認を求めません（失敗はそのままモデルに返されます）',
+        'The approval policy is never, so Codex never asks for approval, including for actions that would leave the sandbox',
+      ),
+      recommendation: tx(
+        '対話的に使う場合は on-request にしてください。never は CI など、サンドボックスで十分に制限した環境で使ってください。',
+        'Use on-request for interactive use. Use never only where the sandbox is restrictive enough, such as CI.',
+      ),
+    };
+  }
+  if (key === 'approvals_reviewer' && value === 'auto_review') {
+    return {
+      level: 'LOW',
+      reason: tx('承認の判断を人ではなく自動レビューに任せています', 'Approval decisions are left to automatic review instead of a human'),
+      recommendation: tx('自動レビューに任せたくない操作は、.rules の prefix_rule で "prompt" か "forbidden" にしてください。', 'Use prefix_rule with "prompt" or "forbidden" in a .rules file for operations you do not want left to automatic review.'),
+    };
+  }
+  if (key === 'shell_environment_policy.ignore_default_excludes' && value === 'false') {
+    return {
+      level: 'LOW',
+      reason: tx(
+        '名前に KEY / SECRET / TOKEN を含む環境変数も、Codex が実行するコマンドに渡されます',
+        'Environment variables whose names contain KEY / SECRET / TOKEN are also passed to commands Codex runs',
+      ),
+      recommendation: tx('理由がなければ ignore_default_excludes を既定（true）に戻してください。', 'Set ignore_default_excludes back to the default (true) unless you have a reason not to.'),
+    };
+  }
+  return undefined;
+}
+
 export const r003: SecurityRule = {
   ...rule,
   description: tx(
@@ -58,6 +119,11 @@ export const r003: SecurityRule = {
       const base = { agent: s.agent, file: s.source.file, pointer: s.source.pointer, evidence: `${s.key}: ${s.value}` };
       if (s.agent === 'cursor') {
         const f = cursorLaunchFinding(s.key, s.value);
+        if (f) out.push(finding(rule, { ...base, ...f }));
+        continue;
+      }
+      if (s.agent === 'codex') {
+        const f = codexFinding(s.key, s.value);
         if (f) out.push(finding(rule, { ...base, ...f }));
         continue;
       }

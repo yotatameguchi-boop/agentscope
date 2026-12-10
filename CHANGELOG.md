@@ -4,6 +4,7 @@
 
 ### Added
 
+- Codex CLI support (`--agent codex`): `.codex/config.toml`, `.codex/rules/*.rules` (`prefix_rule`), and with `-g` `~/.codex/config.toml`, `~/.codex/rules/*.rules`, `/etc/codex/requirements.toml`. Launch options of `codex` (`--yolo`, `-s`, `-a`, `--add-dir`, `-c` …) and the `CODEX_API_KEY` / `CODEX_ACCESS_TOKEN` / `CODEX_HOME` / `CODEX_CA_CERTIFICATE` environment variables. New info check I005
 - `--fail-on <high|medium|low|info|none>`: exit with code `1` when there is a finding at or above the level (for CI)
 - `--format sarif`: SARIF 2.1.0 output for GitHub code scanning, with line numbers and fingerprints
 - `--format markdown`: Markdown tables for GitHub job summaries and comments

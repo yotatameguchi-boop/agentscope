@@ -8,11 +8,12 @@ import type { SuppressedFinding } from './suppress.js';
 
 import type { Localized, Text } from './i18n.js';
 
-export type AgentId = 'claude-code' | 'cursor';
+export type AgentId = 'claude-code' | 'cursor' | 'codex';
 
 export const AGENT_LABELS: Record<AgentId, string> = {
   'claude-code': 'Claude Code',
   cursor: 'Cursor',
+  codex: 'Codex CLI',
 };
 
 /** 設定が適用される範囲 */
@@ -43,6 +44,9 @@ export type ConfigKind =
   | 'cursor-mcp'
   | 'cursor-permissions'
   | 'cursor-cli'
+  | 'codex-config'
+  | 'codex-rules'
+  | 'codex-requirements'
   | 'unsupported';
 
 export type FileStatus =

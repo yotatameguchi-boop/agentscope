@@ -22,6 +22,7 @@ export function applyPrecedence(rules: PermissionRule[], settings: PermissionSet
   applyManagedOnly(rules, settings);
   applyRuleShadowing(rules);
   applyModeLocks(settings);
+  applyCodexRequirements(settings);
 }
 
 // ---- 管理設定の配布元 ------------------------------------------------------------
@@ -188,6 +189,15 @@ const SCALAR_KEYS = new Set([
   'sandbox.allowUnsandboxedCommands',
   'sandbox.filesystem.disabled',
   'allowManagedPermissionRulesOnly',
+  // Codex CLI（優先順位は CLI > プロジェクト > ユーザー。https://developers.openai.com/codex/config-basic）
+  'sandbox_mode',
+  'approval_policy',
+  'approvals_reviewer',
+  'default_permissions',
+  'web_search',
+  'sandbox_workspace_write.network_access',
+  'shell_environment_policy.inherit',
+  'shell_environment_policy.ignore_default_excludes',
 ]);
 
 /** project / local から設定できない defaultMode の値（設定しても上書きにならない） */
@@ -266,6 +276,46 @@ function applyModeLocks(settings: PermissionSetting[]): void {
         s.statusNote = tx(
           `${by.source.file} の ${by.key} により ${mode} モードは使えません`,
           `${mode} mode is disabled by ${by.key} in ${by.source.file}`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Codex CLI の requirements.toml（管理者の制約）で許されていない値は使われない（互換の値に置き換えられる）。
+ * 起動オプションの値も対象になる。https://developers.openai.com/codex/enterprise/managed-configuration
+ */
+const CODEX_REQUIREMENTS: Record<string, string> = {
+  sandbox_mode: 'requirements.allowed_sandbox_modes',
+  approval_policy: 'requirements.allowed_approval_policies',
+  approvals_reviewer: 'requirements.allowed_approvals_reviewers',
+  web_search: 'requirements.allowed_web_search_modes',
+};
+
+function applyCodexRequirements(settings: PermissionSetting[]): void {
+  for (const [key, reqKey] of Object.entries(CODEX_REQUIREMENTS)) {
+    const req = settings.find((s) => s.agent === 'codex' && s.key === reqKey && s.status === 'active' && typeof s.value === 'string');
+    if (!req || typeof req.value !== 'string') continue;
+    const allowed = new Set(req.value.split(',').map((v) => v.trim()).filter(Boolean));
+    for (const s of settings) {
+      if (s.agent !== 'codex' || s.key !== key || s.status !== 'active' || typeof s.value !== 'string' || allowed.has(s.value)) continue;
+      s.status = 'ignored';
+      s.statusNote = tx(
+        `${req.source.file} の ${reqKey.replace('requirements.', '')} で許されていないため、使われません（許された値に置き換えられます）`,
+        `Not used, because ${reqKey.replace('requirements.', '')} in ${req.source.file} does not allow it (a permitted value is used instead)`,
+      );
+    }
+  }
+  // --yolo は sandbox_mode = danger-full-access かつ approval_policy = never に相当する
+  const sandboxReq = settings.find((s) => s.agent === 'codex' && s.key === 'requirements.allowed_sandbox_modes' && s.status === 'active');
+  if (sandboxReq && typeof sandboxReq.value === 'string' && !sandboxReq.value.split(',').map((v) => v.trim()).includes('danger-full-access')) {
+    for (const s of settings) {
+      if (s.agent === 'codex' && s.key === 'yolo' && s.status === 'active') {
+        s.status = 'ignored';
+        s.statusNote = tx(
+          `${sandboxReq.source.file} の allowed_sandbox_modes で danger-full-access が許されていないため、サンドボックスは無効になりません`,
+          `The sandbox is not turned off, because allowed_sandbox_modes in ${sandboxReq.source.file} does not allow danger-full-access`,
         );
       }
     }

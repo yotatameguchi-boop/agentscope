@@ -13,6 +13,8 @@ import {
 } from './parsers/claude.js';
 import type { ParseContext } from './parsers/common.js';
 import { parseCursorCli, parseCursorMcpJson, parseCursorPermissions } from './parsers/cursor.js';
+import { parseCodexConfig, parseCodexRequirements, parseCodexRules } from './parsers/codex.js';
+import { parse as parseToml } from 'smol-toml';
 import { collectFileEnv } from './env/sources.js';
 import { envToSetting, knownEnv } from './env/record.js';
 import { collectLaunchTexts } from './launch/sources.js';
@@ -23,7 +25,7 @@ import { parsePlist } from './util/plist.js';
 import { protectOutput } from './util/protect.js';
 import { withSecretVault } from './util/vault.js';
 import { runRules } from './rules/index.js';
-import type { AgentId, ConfigFile, LaunchCommand, LocalizedScanResult, ParsedConfig, RiskLevel, ScanResult } from './types.js';
+import type { AgentId, ConfigFile, LaunchCommand, LocalizedScanResult, McpServer, ParsedConfig, PermissionRule, PermissionSetting, RiskLevel, ScanResult } from './types.js';
 import { isPlainObject, parseJsonc } from './util/jsonc.js';
 import { safeReadFile } from './util/safeRead.js';
 import { lineLocator } from './util/location.js';
@@ -59,6 +61,8 @@ export interface ScanOptions {
    * 文字列ならそのファイルを使い（見つからなければエラー）、false なら使わない
    */
   ignoreFile?: string | false;
+  /** Codex CLI の管理者の制約ファイル（テスト用に差し替え可能。既定は OS ごとの場所） */
+  codexRequirementsPath?: string;
 }
 
 export const DISCLAIMER = tx(
@@ -90,7 +94,7 @@ export function scan(opts: ScanOptions = {}): Promise<ScanResult> {
 async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise<ScanResult> {
   const root = path.resolve(opts.root ?? process.cwd());
   const home = path.resolve(opts.home ?? os.homedir());
-  const agents = opts.agents ?? ['claude-code', 'cursor'];
+  const agents = opts.agents ?? ['claude-code', 'cursor', 'codex'];
   const includeGlobal = opts.includeGlobal ?? false;
 
   const st = await fs.stat(root).catch(() => undefined);
@@ -104,7 +108,8 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
 
   const managedDir = opts.managedDir ?? defaultManagedDir();
   const mdmPaths = opts.mdmPaths ?? defaultMdmPaths();
-  const candidates = await discoverCandidates({ root, home, agents, includeGlobal, managedDir, mdmPaths });
+  const codexRequirementsPath = opts.codexRequirementsPath ?? defaultCodexRequirementsPath();
+  const candidates = await discoverCandidates({ root, home, agents, includeGlobal, managedDir, mdmPaths, codexRequirementsPath });
   /** 管理設定の配布元ごとの情報（どれが使われるかの判定に使う） */
   const managedSources: ManagedSourceInfo[] = [];
   /** 検出の行番号を求めるための、JSON 形式の設定ファイルの本文（表示用パスごと） */
@@ -142,10 +147,23 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
       continue;
     }
 
-    if (c.kind !== 'claude-plist') fileTexts.set(displayPath, read.text);
-    // 内容を JSON の値にする（plist は自前で変換する）
+    const isToml = c.kind === 'codex-config' || c.kind === 'codex-requirements';
+    if (c.kind !== 'claude-plist' && c.kind !== 'codex-rules' && !isToml) fileTexts.set(displayPath, read.text);
+    // 内容を JSON の値にする（plist は自前で変換する。TOML は smol-toml、.rules は文字列のまま渡す）
     let value: unknown;
-    if (c.kind === 'claude-plist') {
+    if (c.kind === 'codex-rules') {
+      value = read.text;
+    } else if (isToml) {
+      try {
+        value = parseToml(read.text);
+      } catch (err) {
+        // エラーの位置だけを示す（メッセージには設定値の一部が含まれうるため使わない）
+        const line = typeof (err as { line?: unknown }).line === 'number' ? (err as { line: number }).line : undefined;
+        file.status = 'parse-error';
+        file.reason = tx(`TOML として解析できません${line ? `（${line} 行目）` : ''}`, `Cannot parse as TOML${line ? ` (line ${line})` : ''}`);
+        continue;
+      }
+    } else if (c.kind === 'claude-plist') {
       const pl = parsePlist(read.bytes);
       if (!pl.ok) {
         file.status = 'parse-error';
@@ -208,6 +226,7 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
   const rules = parsed.flatMap((p) => p.rules);
   const settings = parsed.flatMap((p) => p.settings);
   const mcpServers = parsed.flatMap((p) => p.mcpServers);
+  applyCodexProjectTrust(parsed, rules, settings, mcpServers);
   // ファイルごとに、設定項目の位置順（配列番号は数値として）に並べる
   const fileOrder = new Map(files.map((f, i) => [f.displayPath, i]));
   const unparsed = parsed
@@ -323,6 +342,45 @@ async function loadIgnore(option: string | false | undefined, root: string, home
   }
 }
 
+/** Codex CLI の管理者の制約ファイル https://developers.openai.com/codex/enterprise/managed-configuration */
+export function defaultCodexRequirementsPath(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'OpenAI', 'Codex', 'requirements.toml');
+  return '/etc/codex/requirements.toml';
+}
+
+/**
+ * Codex CLI はプロジェクトの .codex/ を信頼済みのプロジェクトでだけ読む。
+ * ユーザー設定（-g）で対象ディレクトリの信頼状態が分かれば、それを反映する
+ */
+function applyCodexProjectTrust(parsed: ParsedConfig[], rules: PermissionRule[], settings: PermissionSetting[], servers: McpServer[]): void {
+  const trust = parsed.map((p) => (p as { projectTrust?: string }).projectTrust).find((t) => t !== undefined);
+  if (trust === undefined) return;
+  if (trust === 'trusted') {
+    for (const s of servers) {
+      if (s.agent === 'codex' && s.scope === 'project' && s.approval !== 'rejected') {
+        s.approvalNote = tx('信頼済みのプロジェクトのため、承認なしで起動されます', 'Starts without approval, because the project is trusted');
+      }
+    }
+    return;
+  }
+  const note = tx(
+    'ユーザー設定でこのプロジェクトは信頼されていない（trust_level = "untrusted"）ため、プロジェクトの .codex/ は読み込まれません',
+    'This project is untrusted in the user config (trust_level = "untrusted"), so the project .codex/ is not loaded',
+  );
+  for (const x of [...rules, ...settings]) {
+    if (x.agent === 'codex' && x.scope === 'project') {
+      x.status = 'ignored';
+      x.statusNote = note;
+    }
+  }
+  for (const s of servers) {
+    if (s.agent === 'codex' && s.scope === 'project') {
+      s.approval = 'rejected';
+      s.approvalNote = note;
+    }
+  }
+}
+
 /** Claude Code の管理設定ファイルの置き場所 https://code.claude.com/docs/en/managed-settings */
 export function defaultManagedDir(platform: NodeJS.Platform = process.platform): string {
   if (platform === 'darwin') return '/Library/Application Support/ClaudeCode';
@@ -409,6 +467,12 @@ function parseByKind(c: Candidate, ctx: ParseContext, json: unknown, projectKeys
       return parseCursorPermissions(ctx, json);
     case 'cursor-cli':
       return parseCursorCli(ctx, json);
+    case 'codex-config':
+      return parseCodexConfig(ctx, json, projectKeys);
+    case 'codex-rules':
+      return parseCodexRules(ctx, typeof json === 'string' ? json : '');
+    case 'codex-requirements':
+      return parseCodexRequirements(ctx, json);
     case 'unsupported':
       throw new Error('unreachable');
   }

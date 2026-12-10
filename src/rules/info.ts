@@ -170,3 +170,41 @@ export const i004: SecurityRule = {
     })];
   },
 };
+
+const codexRule = { id: 'I005', title: tx('Codex CLI の未検証の範囲', 'Unverified parts of Codex CLI settings') };
+
+export const i005: SecurityRule = {
+  ...codexRule,
+  description: tx(
+    'Codex CLI のプロジェクト設定が読み込まれるかどうか（プロジェクトの信頼）と、ファイルの外にある管理設定を確認できないことを明示します。',
+    'States whether the Codex CLI project config is loaded (project trust), and that managed settings outside files cannot be checked.',
+  ),
+  check(ctx) {
+    const files = ctx.files.filter((f) => f.agent === 'codex' && f.status === 'parsed');
+    if (files.length === 0) return [];
+    const project = files.some((f) => f.scope === 'project');
+    const userRead = files.some((f) => f.scope === 'user' && f.kind === 'codex-config');
+    const trust = project && !userRead
+      ? tx(
+          'プロジェクトの .codex/ は、ユーザー設定（~/.codex/config.toml）でこのプロジェクトが信頼済みの場合にだけ読み込まれます。-g を付けていないため信頼状態は確認しておらず、読み込まれる前提で判定しています。',
+          'The project .codex/ is loaded only if this project is trusted in the user config (~/.codex/config.toml). Without -g the trust state was not checked, so the results assume it is loaded.',
+        )
+      : tx('', '');
+    const sep = trust.en ? ' ' : '';
+    const rest = tx(
+      'macOS の構成プロファイル（com.openai.codex）とクラウドから配布される requirements、プロファイル（--profile）、権限プロファイルの中身は確認していません。',
+      `${sep}requirements delivered through macOS configuration profiles (com.openai.codex) or the cloud, profiles (--profile), and the contents of permission profiles were not checked.`,
+    );
+    return [finding(codexRule, {
+      level: 'INFO',
+      agent: 'codex',
+      reason: tx(trust.ja + rest.ja, trust.en + rest.en),
+      file: files[0]!.displayPath,
+      pointer: '(file)',
+      recommendation: tx(
+        '`codex` を起動して /status などで実際に使われている承認の方針とサンドボックスを確認してください。',
+        'Start `codex` and check the approval policy and sandbox actually in use, for example with /status.',
+      ),
+    })];
+  },
+};

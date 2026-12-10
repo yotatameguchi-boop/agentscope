@@ -2,7 +2,7 @@ import path from 'node:path';
 import { envToSetting } from '../env/record.js';
 import { tx, type Text } from '../i18n.js';
 import { categorizeClaudeTool, ignoredReason, parseClaudeMcpJson, parseClaudeSettings, splitClaudeRule } from '../parsers/claude.js';
-import { emptyParsed, type ParseContext } from '../parsers/common.js';
+import { emptyParsed, unparsed, type ParseContext } from '../parsers/common.js';
 import type { AgentId, LaunchCommand, ParsedConfig, PermissionRule, PermissionSetting, RuleEffect } from '../types.js';
 import { parseJsonc } from '../util/jsonc.js';
 import { safeReadFile } from '../util/safeRead.js';
@@ -27,6 +27,8 @@ export interface LaunchParsed extends ParsedConfig {
 const CLAUDE_EXES = new Set(['claude']);
 const CURSOR_EXES = new Set(['agent', 'cursor-agent']);
 const CLAUDE_PACKAGES = /^@anthropic-ai\/claude-code(?:@.*)?$/;
+const CODEX_EXES = new Set(['codex']);
+const CODEX_PACKAGES = /^@openai\/codex(?:@.*)?$/;
 
 /** 起動コマンドの前に置かれうるラッパー（引数のコマンドをそのまま実行する） */
 const WRAPPERS = new Set(['exec', 'command', 'builtin', 'nohup', 'time', 'noglob', 'caffeinate']);
@@ -61,10 +63,12 @@ export function findInvocation(words: string[]): { agent: AgentId; exe: string; 
       let j = i + 1 + (base === 'pnpm' || base === 'yarn' ? 1 : 0);
       while (j < words.length && words[j]!.startsWith('-')) j++;
       if (CLAUDE_PACKAGES.test(words[j] ?? '')) return { agent: 'claude-code', exe: 'claude', index: j, env };
+      if (CODEX_PACKAGES.test(words[j] ?? '')) return { agent: 'codex', exe: 'codex', index: j, env };
       return undefined;
     }
     if (CLAUDE_EXES.has(base)) return { agent: 'claude-code', exe: base, index: i, env };
     if (CURSOR_EXES.has(base)) return { agent: 'cursor', exe: base, index: i, env };
+    if (CODEX_EXES.has(base)) return { agent: 'codex', exe: base, index: i, env };
     return undefined;
   }
   return undefined;
@@ -196,6 +200,7 @@ export async function parseLaunch(words: string[], opts: LaunchOptions): Promise
   });
 
   if (inv.agent === 'claude-code') await parseClaudeFlags(args, opts, ctx, out, at);
+  else if (inv.agent === 'codex') parseCodexFlags(args, ctx, out, at);
   else parseCursorFlags(args, ctx, out, at);
   return out;
 }
@@ -395,6 +400,95 @@ function parseCursorFlags(args: string[], ctx: ParseContext, out: LaunchParsed, 
       case '-p':
       case '--print':
         option(flag);
+        break;
+    }
+  }
+}
+
+// ---- Codex CLI（codex）のフラグ ------------------------------------------------
+// https://developers.openai.com/codex/cli/reference
+
+const CODEX_VALUE = new Set([
+  '-s', '--sandbox', '-a', '--ask-for-approval', '-c', '--config', '--add-dir', '-p', '--profile', '-m', '--model', '-C', '--cd',
+  '-i', '--image', '--local-provider', '--enable', '--disable', '--remote', '--remote-auth-token-env', '-o', '--output-last-message',
+]);
+
+/** -c key=value で上書きされたときに分析する設定 */
+const CODEX_CONFIG_KEYS = new Set([
+  'sandbox_mode', 'approval_policy', 'approvals_reviewer', 'default_permissions', 'web_search',
+  'sandbox_workspace_write.network_access', 'shell_environment_policy.ignore_default_excludes',
+]);
+
+function parseCodexFlags(args: string[], ctx: ParseContext, out: LaunchParsed, at: (s: string) => string) {
+  // 起動コマンドの値は利用者が自由に書けるため、表示用に保持する前に必ず伏せ字処理を通す
+  const setting = (key: string, value: string, pointer: string) =>
+    out.settings.push({ agent: 'codex', scope: 'cli', key, value: redactIfSecret(value), source: { file: ctx.file, pointer }, status: 'active', launchId: out.launch.launchId });
+  const option = (flag: string, value?: string) => out.launch.options.push(value === undefined ? { flag } : { flag, value: redactIfSecret(value) });
+
+  for (const { flag, values } of readFlags(args, new Set(), CODEX_VALUE)) {
+    const v = values[0];
+    switch (flag) {
+      case '--yolo':
+      case '--dangerously-bypass-approvals-and-sandbox':
+        setting('yolo', 'true', at(flag));
+        option(flag);
+        break;
+      case '--approve-for-me':
+      case '--not-so-yolo':
+        // 自動レビューによる承認 + on-request + workspace-write に相当する
+        setting('approvals_reviewer', 'auto_review', at(flag));
+        option(flag);
+        break;
+      case '-s':
+      case '--sandbox':
+        if (v !== undefined) {
+          setting('sandbox_mode', v, at(flag));
+          option(flag, v);
+        }
+        break;
+      case '-a':
+      case '--ask-for-approval':
+        if (v !== undefined) {
+          setting('approval_policy', v, at(flag));
+          option(flag, v);
+        }
+        break;
+      case '--add-dir':
+        if (v !== undefined) {
+          setting('sandbox_workspace_write.writable_roots', v, at(flag));
+          option(flag, v);
+        }
+        break;
+      case '--search':
+        setting('web_search', 'live', at(flag));
+        option(flag);
+        break;
+      case '-c':
+      case '--config': {
+        if (v === undefined) break;
+        const eq = v.indexOf('=');
+        const key = eq > 0 ? v.slice(0, eq).trim() : '';
+        // 値は TOML として解釈される。引用符を外した単純な値だけを扱う
+        const raw = eq > 0 ? v.slice(eq + 1).trim().replace(/^(["'])(.*)\1$/, '$2') : '';
+        if (CODEX_CONFIG_KEYS.has(key) && /^[\w:.-]+$/.test(raw)) {
+          setting(key, raw, at(`${flag} ${key}`));
+          option(flag, `${key}=${raw}`);
+        } else {
+          option(flag, key ? `${key}=…` : '…');
+          out.unparsed.push(unparsed(ctx, at(`${flag} ${key || '?'}`), tx('この -c による設定の上書きは解析しません', 'This -c config override is not analyzed')));
+        }
+        break;
+      }
+      case '-p':
+      case '--profile':
+        if (v !== undefined) {
+          option(flag, v);
+          out.unparsed.push(unparsed(ctx, at(flag), tx('プロファイルの中身は解析しません', 'The profile contents are not analyzed')));
+        }
+        break;
+      case '--dangerously-bypass-hook-trust':
+        option(flag);
+        out.unparsed.push(unparsed(ctx, at(flag), tx('フックの信頼確認を省きます（フックの中身は解析しません）', 'Skips the hook trust check (hook contents are not analyzed)')));
         break;
     }
   }
