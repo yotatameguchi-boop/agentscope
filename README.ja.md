@@ -20,7 +20,14 @@ AIコーディングエージェント（Claude Code / Cursor / Codex CLI）の 
 
 ## インストール
 
-npm には未公開です。ソースからビルドして使います。
+npm に `agentscope-audit` という名前で公開しています（コマンド名は `agentscope`）。npm の `agentscope` は別のプロジェクトです。
+
+```bash
+npx agentscope-audit scan          # インストールせずに実行
+npm install -g agentscope-audit    # agentscope コマンドとしてインストール
+```
+
+ソースからビルドする場合:
 
 ```bash
 git clone https://github.com/yotatameguchi-boop/agentscope.git
@@ -88,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: yotatameguchi-boop/agentscope@main   # 公開後はタグ（@v0.2.0 など）を指定してください
+      - uses: yotatameguchi-boop/agentscope@main   # タグ（@v0.2.0 など）を指定することもできます
         with:
           fail-on: high
 ```

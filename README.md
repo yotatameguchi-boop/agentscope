@@ -20,7 +20,14 @@ It only reads configuration files. It never starts the agent or any MCP server, 
 
 ## Installation
 
-AgentScope is not published to npm yet. Build it from source:
+AgentScope is published to npm as `agentscope-audit` (the command is `agentscope`). The npm package named `agentscope` is a different project.
+
+```bash
+npx agentscope-audit scan          # run without installing
+npm install -g agentscope-audit    # or install the agentscope command
+```
+
+To build from source:
 
 ```bash
 git clone https://github.com/yotatameguchi-boop/agentscope.git
@@ -89,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: yotatameguchi-boop/agentscope@main   # pin a tag (such as @v0.2.0) once released
+      - uses: yotatameguchi-boop/agentscope@main   # or pin a tag such as @v0.2.0
         with:
           fail-on: high
 ```

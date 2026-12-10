@@ -11,6 +11,7 @@
 - Ignore file (`.agentscope-ignore.json`, `--ignore-file`, `--no-ignore-file`). Suppressed findings are still listed with their reasons
 - Line numbers on findings in JSON(C) config files
 - GitHub Action (`action.yml`)
+- Published to npm as `agentscope-audit` (the command name stays `agentscope`)
 
 ### Changed (official documentation re-checked on 2026-12-10)
 
