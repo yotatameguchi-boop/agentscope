@@ -13,6 +13,10 @@ const REC_CURSOR_CLI = tx(
   '必要なツールだけを「Mcp(server:tool)」の形で permissions.allow に入れてください。',
   'Add only the tools you need to permissions.allow as "Mcp(server:tool)".',
 );
+const REC_GEMINI = tx(
+  'mcpServers の trust を外し、必要なツールだけをポリシー（mcpName と toolName）で allow にしてください。',
+  'Remove trust from mcpServers, and allow only the tools you need with policies (mcpName and toolName).',
+);
 const REC_CURSOR = tx(
   '必要なツールだけを「server:tool」の形で mcpAllowlist に入れてください。',
   'Add only the tools you need to mcpAllowlist as "server:tool".',
@@ -64,7 +68,7 @@ export const r002: SecurityRule = {
       }
 
       // Cursor mcpAllowlist / CLI の Mcp(...): server:tool（大文字小文字を区別しない、glob 可）
-      const recCursor = r.nativeKind.startsWith('cursor.cli.') ? REC_CURSOR_CLI : REC_CURSOR;
+      const recCursor = r.agent === 'gemini' ? REC_GEMINI : r.nativeKind.startsWith('cursor.cli.') ? REC_CURSOR_CLI : REC_CURSOR;
       const spec = r.specifier ?? '';
       const idx = spec.indexOf(':');
       const server = spec.slice(0, idx).trim();

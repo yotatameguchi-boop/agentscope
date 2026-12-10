@@ -76,6 +76,8 @@ export const r005: SecurityRule = {
       let reason: Text | undefined;
 
       if (spec === undefined || spec === '') {
+        // Gemini CLI は読み取り系のツールを既定のポリシーで許可しているため、許可リストに書いても変わらない
+        if (!write && r.agent === 'gemini') continue;
         level = write ? 'HIGH' : 'MEDIUM';
         reason = write
           ? tx(
@@ -129,6 +131,26 @@ export const r005: SecurityRule = {
           recommendation: tx('必要なディレクトリだけを additionalDirectories に追加してください。', 'Add only the directories you need to additionalDirectories.'),
         }));
       }
+    }
+
+    // Gemini CLI: ワークスペースに追加するディレクトリ（ファイル操作ツールの対象になる）
+    for (const s of ctx.settings) {
+      if (s.agent !== 'gemini' || s.key !== 'includeDirectories' || typeof s.value !== 'string') continue;
+      const v = s.value.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+      const home = ctx.home?.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (!(v === '' || v === '/' || v === '~' || /^[a-zA-Z]:$/.test(v) || (home !== undefined && v === home))) continue;
+      out.push(finding(rule, {
+        level: 'MEDIUM',
+        agent: s.agent,
+        reason: tx(
+          `ワークスペースに「${s.value}」が追加されており、ファイルシステム全体またはホーム全体がファイル操作ツールの対象になります`,
+          `"${s.value}" is added to the workspace, which puts the entire filesystem or home directory in reach of file tools`,
+        ),
+        file: s.source.file,
+        pointer: s.source.pointer,
+        evidence: `--include-directories ${s.value}`,
+        recommendation: tx('必要なディレクトリだけを追加してください。', 'Add only the directories you need.'),
+      }));
     }
 
     // Codex CLI: workspace-write サンドボックスで書き込める場所を追加する設定（設定ファイルの writable_roots と、起動オプションの --add-dir）

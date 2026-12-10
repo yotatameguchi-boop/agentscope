@@ -2,6 +2,7 @@ import { tx } from '../i18n.js';
 import type { AgentId, Finding } from '../types.js';
 import { AGENT_LABELS } from '../types.js';
 import { AUTO_EXEC_KEYS } from '../parsers/claude.js';
+import { GEMINI_AUTO_EXEC_KEYS } from '../parsers/gemini.js';
 import { SOURCE_LABEL } from '../precedence.js';
 import { finding, type SecurityRule } from './types.js';
 
@@ -92,18 +93,22 @@ export const i003: SecurityRule = {
   check(ctx) {
     const byFile = new Map<string, string[]>();
     const first = new Map<string, string>();
+    const agentOf = new Map<string, AgentId>();
+    const autoExec = (agent: AgentId, key: string) =>
+      (agent === 'claude-code' && AUTO_EXEC_KEYS.has(key)) || (agent === 'gemini' && GEMINI_AUTO_EXEC_KEYS.has(key)) || (agent === 'codex' && key === 'notify');
     for (const s of ctx.settings) {
-      if (s.agent !== 'claude-code' || !AUTO_EXEC_KEYS.has(s.key) || s.status !== 'active') continue;
+      if (!autoExec(s.agent, s.key) || s.status !== 'active') continue;
       byFile.set(s.source.file, [...(byFile.get(s.source.file) ?? []), s.key]);
       if (!first.has(s.source.file)) first.set(s.source.file, s.source.pointer);
+      agentOf.set(s.source.file, s.agent);
     }
     return [...byFile].map(([file, keys]) =>
       finding(autoExecRule, {
         level: 'INFO',
-        agent: 'claude-code',
+        agent: agentOf.get(file)!,
         reason: tx(
-          `${keys.join(', ')} に、Claude Code が自動で実行するコマンドが設定されています。これらは権限ルールの確認を経ずに実行され、AgentScope は中身を解析していません。`,
-          `${keys.join(', ')} configure commands that Claude Code runs automatically. They run without going through permission rules, and AgentScope does not analyze them.`,
+          `${keys.join(', ')} に、${AGENT_LABELS[agentOf.get(file)!]} が自動で実行するコマンドが設定されています。これらは権限ルールの確認を経ずに実行され、AgentScope は中身を解析していません。`,
+          `${keys.join(', ')} configure commands that ${AGENT_LABELS[agentOf.get(file)!]} runs automatically. They run without going through permission rules, and AgentScope does not analyze them.`,
         ),
         file,
         pointer: first.get(file)!,
@@ -204,6 +209,46 @@ export const i005: SecurityRule = {
       recommendation: tx(
         '`codex` を起動して /status などで実際に使われている承認の方針とサンドボックスを確認してください。',
         'Start `codex` and check the approval policy and sandbox actually in use, for example with /status.',
+      ),
+    })];
+  },
+};
+
+const geminiRule = { id: 'I006', title: tx('Gemini CLI の未検証の範囲', 'Unverified parts of Gemini CLI settings') };
+
+export const i006: SecurityRule = {
+  ...geminiRule,
+  description: tx(
+    'Gemini CLI のプロジェクト設定が読み込まれるかどうか（フォルダの信頼）と、確認できない設定の範囲を明示します。',
+    'States whether the Gemini CLI project settings are loaded (folder trust), and which settings could not be checked.',
+  ),
+  check(ctx) {
+    const files = ctx.files.filter((f) => f.agent === 'gemini' && f.status === 'parsed');
+    if (files.length === 0) return [];
+    const project = files.some((f) => f.scope === 'project' && f.kind === 'gemini-settings');
+    const trustRead = ctx.files.some((f) => f.agent === 'gemini' && f.kind === 'gemini-trust' && f.status === 'parsed');
+    const trustUnknown = project && !trustRead;
+    const ja = [
+      trustUnknown
+        ? 'プロジェクトの .gemini/settings.json と MCP サーバーは、このフォルダが信頼済みの場合にだけ使われます。-g を付けていない（または ~/.gemini/trustedFolders.json がない）ため信頼状態は確認しておらず、使われる前提で判定しています。'
+        : '',
+      'システムの既定値ファイル（system-defaults.json）、拡張機能、管理者が配布する MCP サーバー、.env ファイル、IDE からの信頼の通知、正規表現で絞り込むポリシーは確認していません。ポリシーは priority の高いものが勝つため、allow と deny の打ち消しは判定していません。',
+    ].join('');
+    const en = [
+      trustUnknown
+        ? 'The project .gemini/settings.json and MCP servers are used only if this folder is trusted. Without -g (or without ~/.gemini/trustedFolders.json) the trust state was not checked, so the results assume they are used. '
+        : '',
+      'The system defaults file (system-defaults.json), extensions, admin-provided MCP servers, .env files, trust signals from the IDE, and policies narrowed by regexes were not checked. Policies are resolved by priority, so allow rules are not marked as overridden by deny rules.',
+    ].join('');
+    return [finding(geminiRule, {
+      level: 'INFO',
+      agent: 'gemini',
+      reason: tx(ja, en),
+      file: files[0]!.displayPath,
+      pointer: '(file)',
+      recommendation: tx(
+        'Gemini CLI を起動して /permissions などで実際の信頼状態と承認の設定を確認してください。',
+        'Start Gemini CLI and check the actual trust state and approval settings, for example with /permissions.',
       ),
     })];
   },

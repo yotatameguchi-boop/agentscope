@@ -14,6 +14,8 @@ import {
 import type { ParseContext } from './parsers/common.js';
 import { parseCursorCli, parseCursorMcpJson, parseCursorPermissions } from './parsers/cursor.js';
 import { parseCodexConfig, parseCodexRequirements, parseCodexRules } from './parsers/codex.js';
+import { joinPointer } from './util/pointer.js';
+import { parseGeminiPolicy, parseGeminiSettings, parseGeminiTrust } from './parsers/gemini.js';
 import { parse as parseToml } from 'smol-toml';
 import { collectFileEnv } from './env/sources.js';
 import { envToSetting, knownEnv } from './env/record.js';
@@ -25,7 +27,7 @@ import { parsePlist } from './util/plist.js';
 import { protectOutput } from './util/protect.js';
 import { withSecretVault } from './util/vault.js';
 import { runRules } from './rules/index.js';
-import type { AgentId, ConfigFile, LaunchCommand, LocalizedScanResult, McpServer, ParsedConfig, PermissionRule, PermissionSetting, RiskLevel, ScanResult } from './types.js';
+import { SCOPE_PRECEDENCE, type AgentId, type ConfigFile, type LaunchCommand, type LocalizedScanResult, type McpServer, type ParsedConfig, type PermissionRule, type PermissionSetting, type RiskLevel, type ScanResult } from './types.js';
 import { isPlainObject, parseJsonc } from './util/jsonc.js';
 import { safeReadFile } from './util/safeRead.js';
 import { lineLocator } from './util/location.js';
@@ -63,6 +65,8 @@ export interface ScanOptions {
   ignoreFile?: string | false;
   /** Codex CLI の管理者の制約ファイル（テスト用に差し替え可能。既定は OS ごとの場所） */
   codexRequirementsPath?: string;
+  /** Gemini CLI のシステム設定ディレクトリ（テスト用に差し替え可能。既定は OS ごとの場所） */
+  geminiSystemDir?: string;
 }
 
 export const DISCLAIMER = tx(
@@ -94,7 +98,7 @@ export function scan(opts: ScanOptions = {}): Promise<ScanResult> {
 async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise<ScanResult> {
   const root = path.resolve(opts.root ?? process.cwd());
   const home = path.resolve(opts.home ?? os.homedir());
-  const agents = opts.agents ?? ['claude-code', 'cursor', 'codex'];
+  const agents = opts.agents ?? ['claude-code', 'cursor', 'codex', 'gemini'];
   const includeGlobal = opts.includeGlobal ?? false;
 
   const st = await fs.stat(root).catch(() => undefined);
@@ -109,7 +113,8 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
   const managedDir = opts.managedDir ?? defaultManagedDir();
   const mdmPaths = opts.mdmPaths ?? defaultMdmPaths();
   const codexRequirementsPath = opts.codexRequirementsPath ?? defaultCodexRequirementsPath();
-  const candidates = await discoverCandidates({ root, home, agents, includeGlobal, managedDir, mdmPaths, codexRequirementsPath });
+  const geminiSystemDir = opts.geminiSystemDir ?? defaultGeminiSystemDir();
+  const candidates = await discoverCandidates({ root, home, agents, includeGlobal, managedDir, mdmPaths, codexRequirementsPath, geminiSystemDir });
   /** 管理設定の配布元ごとの情報（どれが使われるかの判定に使う） */
   const managedSources: ManagedSourceInfo[] = [];
   /** 検出の行番号を求めるための、JSON 形式の設定ファイルの本文（表示用パスごと） */
@@ -147,7 +152,7 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
       continue;
     }
 
-    const isToml = c.kind === 'codex-config' || c.kind === 'codex-requirements';
+    const isToml = c.kind === 'codex-config' || c.kind === 'codex-requirements' || c.kind === 'gemini-policy';
     if (c.kind !== 'claude-plist' && c.kind !== 'codex-rules' && !isToml) fileTexts.set(displayPath, read.text);
     // 内容を JSON の値にする（plist は自前で変換する。TOML は smol-toml、.rules は文字列のまま渡す）
     let value: unknown;
@@ -226,7 +231,6 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
   const rules = parsed.flatMap((p) => p.rules);
   const settings = parsed.flatMap((p) => p.settings);
   const mcpServers = parsed.flatMap((p) => p.mcpServers);
-  applyCodexProjectTrust(parsed, rules, settings, mcpServers);
   // ファイルごとに、設定項目の位置順（配列番号は数値として）に並べる
   const fileOrder = new Map(files.map((f, i) => [f.displayPath, i]));
   const unparsed = parsed
@@ -283,6 +287,10 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
     if (secret && agents.includes(secret.agent)) secretHits.push(secret);
   }
 
+  // 信頼状態などの反映は、起動オプションを含めたすべてのルール・設定がそろってから行う
+  applyCodexProjectTrust(parsed, rules, settings, mcpServers);
+  applyGeminiFolderTrust(parsed, rules, settings, mcpServers);
+  applyGeminiMcpFilters(rules, settings, mcpServers);
   applyPrecedence(rules, settings, managedSelection);
   resolveClaudeMcpApproval(mcpServers, approvalHints, effectiveEnableAll(settings) ?? null);
 
@@ -339,6 +347,86 @@ async function loadIgnore(option: string | false | undefined, root: string, home
   } catch (err) {
     if (err instanceof IgnoreFileError) throw new AgentScopeError(err.text);
     throw err;
+  }
+}
+
+/** Gemini CLI のシステム設定ディレクトリ https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md */
+export function defaultGeminiSystemDir(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'gemini-cli');
+  if (platform === 'darwin') return '/Library/Application Support/GeminiCli';
+  return '/etc/gemini-cli';
+}
+
+/**
+ * Gemini CLI は信頼されていないフォルダで、プロジェクトの settings.json・MCP サーバー・自動承認を使わない。
+ * プロジェクトのポリシー（ワークスペースの層）は信頼に関係なく現在効かない（公式ドキュメントの記載）
+ */
+function applyGeminiFolderTrust(parsed: ParsedConfig[], rules: PermissionRule[], settings: PermissionSetting[], servers: McpServer[]): void {
+  const policyNote = tx(
+    'プロジェクトの .gemini/policies は Gemini CLI で現在効きません（公式ドキュメントに記載。issue #18186）',
+    'Project .gemini/policies are currently not applied by Gemini CLI (documented; issue #18186)',
+  );
+  for (const r of rules) {
+    if (r.agent === 'gemini' && r.scope === 'project' && r.nativeKind.startsWith('gemini.policy.')) {
+      r.status = 'ignored';
+      r.statusNote = policyNote;
+    }
+  }
+  // フォルダの信頼の確認が無効なら、すべて読み込まれる（上位のスコープの値が勝つ）
+  const trustSetting = settings
+    .filter((s) => s.agent === 'gemini' && s.key === 'security.folderTrust.enabled' && s.scope !== 'project' && s.status === 'active')
+    .sort((a, b) => SCOPE_PRECEDENCE[a.scope] - SCOPE_PRECEDENCE[b.scope])[0];
+  if (trustSetting?.value === 'false') return;
+  const trust = parsed.map((p) => (p as { folderTrust?: string }).folderTrust).find((t) => t !== undefined);
+  if (trust !== 'untrusted') return;
+  const note = tx(
+    '~/.gemini/trustedFolders.json でこのフォルダは信頼されていない（DO_NOT_TRUST）ため、プロジェクトの設定・MCP サーバー・自動承認は使われません',
+    'This folder is untrusted (DO_NOT_TRUST) in ~/.gemini/trustedFolders.json, so project settings, MCP servers, and auto-approval are not used',
+  );
+  for (const x of [...rules, ...settings]) {
+    if (x.agent !== 'gemini' || x.status !== 'active') continue;
+    const autoApproval = x.scope === 'cli' && 'key' in x && (x.key === 'approvalMode' || x.key === 'yolo');
+    if (x.scope === 'project' || autoApproval) {
+      x.status = 'ignored';
+      x.statusNote = note;
+    }
+  }
+  for (const s of servers) {
+    if (s.agent === 'gemini') {
+      s.approval = 'rejected';
+      s.approvalNote = note;
+    }
+  }
+}
+
+/** Gemini CLI の mcp.allowed / mcp.excluded（配列はスコープをまたいで合成される）と admin.mcp.enabled */
+function applyGeminiMcpFilters(rules: PermissionRule[], settings: PermissionSetting[], servers: McpServer[]): void {
+  const active = settings.filter((s) => s.agent === 'gemini' && s.status === 'active' && s.scope !== 'cli');
+  const names = (key: string) => new Set(active.filter((s) => s.key === key && typeof s.value === 'string').map((s) => s.value as string));
+  const allowed = names('mcp.allowed');
+  const excluded = names('mcp.excluded');
+  const adminOff = active.find((s) => s.key === 'admin.mcp.enabled' && s.scope === 'managed' && s.value === 'false');
+  for (const srv of servers) {
+    if (srv.agent !== 'gemini' || srv.approval === 'rejected') continue;
+    if (adminOff) {
+      srv.approval = 'rejected';
+      srv.approvalNote = tx(`${adminOff.source.file} の admin.mcp.enabled = false により MCP サーバーは使えません`, `MCP servers are disabled by admin.mcp.enabled = false in ${adminOff.source.file}`);
+    } else if (excluded.has(srv.name)) {
+      srv.approval = 'rejected';
+      srv.approvalNote = tx('mcp.excluded に含まれているため使われません', 'Not used, because it is listed in mcp.excluded');
+    } else if (allowed.size > 0 && !allowed.has(srv.name)) {
+      srv.approval = 'rejected';
+      srv.approvalNote = tx('mcp.allowed に含まれていないため使われません', 'Not used, because it is not listed in mcp.allowed');
+    }
+  }
+  // 使われないサーバーの trust: true は効かない（trust ルールは mcpServers.<name>.trust の位置を指す）
+  for (const r of rules) {
+    if (r.nativeKind !== 'gemini.mcpServers.trust' || r.status !== 'active') continue;
+    const srv = servers.find((x) => x.source.file === r.source.file && joinPointer(x.source.pointer, 'trust') === r.source.pointer);
+    if (srv?.approval === 'rejected') {
+      r.status = 'ignored';
+      r.statusNote = srv.approvalNote;
+    }
   }
 }
 
@@ -473,6 +561,12 @@ function parseByKind(c: Candidate, ctx: ParseContext, json: unknown, projectKeys
       return parseCodexRules(ctx, typeof json === 'string' ? json : '');
     case 'codex-requirements':
       return parseCodexRequirements(ctx, json);
+    case 'gemini-settings':
+      return parseGeminiSettings(ctx, json);
+    case 'gemini-policy':
+      return parseGeminiPolicy(ctx, json);
+    case 'gemini-trust':
+      return parseGeminiTrust(ctx, json, projectKeys);
     case 'unsupported':
       throw new Error('unreachable');
   }

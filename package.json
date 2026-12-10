@@ -1,7 +1,7 @@
 {
   "name": "agentscope-audit",
   "version": "0.2.0",
-  "description": "Statically analyzes the permission settings of AI agents (Claude Code / Cursor / Codex CLI) and surfaces security risks",
+  "description": "Statically analyzes the permission settings of AI agents (Claude Code / Cursor / Codex CLI / Gemini CLI) and surfaces security risks",
   "license": "Apache-2.0",
   "author": "yotatameguchi-boop",
   "repository": {
@@ -44,6 +44,7 @@
     "ai-agent",
     "claude-code",
     "codex",
+    "gemini-cli",
     "cursor",
     "mcp",
     "permissions",

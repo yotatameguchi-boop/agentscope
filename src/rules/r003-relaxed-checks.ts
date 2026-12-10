@@ -106,6 +106,48 @@ function codexFinding(key: string, value: string): Pick<Finding, 'level' | 'reas
   return undefined;
 }
 
+/** Gemini CLI の承認モード・信頼フォルダ。docs/reference/configuration.md , docs/cli/trusted-folders.md */
+function geminiFinding(key: string, value: string, scope: string): Pick<Finding, 'level' | 'reason' | 'recommendation'> | undefined {
+  if ((key === 'approvalMode' && value === 'yolo') || (key === 'yolo' && value === 'true')) {
+    return {
+      level: 'HIGH',
+      reason: tx('YOLO モードで起動し、すべてのツール呼び出しが確認なしで実行されます', 'Launches in YOLO mode, so every tool call runs without confirmation'),
+      recommendation: tx(
+        'YOLO モードはコンテナなど外側で隔離された環境でのみ使い、通常は --approval-mode default を使ってください。security.disableYoloMode で禁止することもできます。',
+        'Use YOLO mode only in externally isolated environments such as containers; normally use --approval-mode default. You can also forbid it with security.disableYoloMode.',
+      ),
+    };
+  }
+  if ((key === 'general.defaultApprovalMode' || key === 'approvalMode') && value === 'auto_edit') {
+    return {
+      level: 'LOW',
+      reason: tx('承認モードが auto_edit で、ファイルを編集するツールが確認なしで実行されます', 'The approval mode is auto_edit, so file-editing tools run without confirmation'),
+      recommendation: tx('編集を確認したい場合は default にしてください。', 'Use default if you want to review edits.'),
+    };
+  }
+  if (key === 'security.folderTrust.enabled' && value === 'false' && scope !== 'project') {
+    return {
+      level: 'MEDIUM',
+      reason: tx(
+        'フォルダの信頼の確認が無効で、どのプロジェクトでも .gemini/settings.json・.env・MCP サーバーが確認なしで読み込まれます',
+        'Folder trust is disabled, so .gemini/settings.json, .env files, and MCP servers of any project are loaded without asking',
+      ),
+      recommendation: tx('security.folderTrust.enabled を true（既定）に戻してください。', 'Set security.folderTrust.enabled back to true (the default).'),
+    };
+  }
+  if (key === 'skipTrust' && value === 'true') {
+    return {
+      level: 'LOW',
+      reason: tx(
+        '--skip-trust（または GEMINI_CLI_TRUST_WORKSPACE=true）により、このフォルダを確認なしで信頼し、プロジェクトの設定と MCP サーバーを読み込みます',
+        '--skip-trust (or GEMINI_CLI_TRUST_WORKSPACE=true) trusts this folder without asking, loading project settings and MCP servers',
+      ),
+      recommendation: tx('CI などで使う場合は、リポジトリの .gemini/ の内容も確認してください。', 'When using it in CI, also review the .gemini/ contents of the repository.'),
+    };
+  }
+  return undefined;
+}
+
 export const r003: SecurityRule = {
   ...rule,
   description: tx(
@@ -119,6 +161,11 @@ export const r003: SecurityRule = {
       const base = { agent: s.agent, file: s.source.file, pointer: s.source.pointer, evidence: `${s.key}: ${s.value}` };
       if (s.agent === 'cursor') {
         const f = cursorLaunchFinding(s.key, s.value);
+        if (f) out.push(finding(rule, { ...base, ...f }));
+        continue;
+      }
+      if (s.agent === 'gemini') {
+        const f = geminiFinding(s.key, s.value, s.scope);
         if (f) out.push(finding(rule, { ...base, ...f }));
         continue;
       }

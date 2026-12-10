@@ -4,7 +4,8 @@ import type { AgentId, RiskLevel } from '../types.js';
 /**
  * 権限・安全性に関わる環境変数の一覧。
  * 仕様: https://code.claude.com/docs/en/env-vars , https://cursor.com/docs/cli/reference/authentication ,
- *       https://developers.openai.com/codex/config-file/environment-variables
+ *       https://developers.openai.com/codex/config-file/environment-variables ,
+ *       https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md
  *
  * 値の扱い（display）:
  * - secret: 値は保持も表示もしない（「設定あり」だけ）
@@ -43,13 +44,13 @@ function safetyCheckOff(name: string, ja: string, en: string, level: RiskLevel =
   };
 }
 
-function baseUrl(name: string): EnvSpec {
+function baseUrl(name: string, agent: AgentId = 'claude-code', official = 'https://api.anthropic.com'): EnvSpec {
   return {
-    agent: 'claude-code',
+    agent,
     display: 'url',
     risk: (v, { projectShared }) => {
       // 公式の接続先は変更とみなさない
-      if (v === 'https://api.anthropic.com') return undefined;
+      if (v === official) return undefined;
       if (v.startsWith('http:')) {
         return {
           level: 'MEDIUM',
@@ -94,6 +95,47 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
   CURSOR_API_KEY: credential('cursor'),
   CODEX_API_KEY: credential('codex'),
   CODEX_ACCESS_TOKEN: credential('codex'),
+  GEMINI_API_KEY: credential('gemini'),
+  GOOGLE_API_KEY: credential('gemini'),
+  GOOGLE_GEMINI_BASE_URL: baseUrl('GOOGLE_GEMINI_BASE_URL', 'gemini', 'https://generativelanguage.googleapis.com'),
+  GOOGLE_VERTEX_BASE_URL: baseUrl('GOOGLE_VERTEX_BASE_URL', 'gemini'),
+  CODE_ASSIST_ENDPOINT: baseUrl('CODE_ASSIST_ENDPOINT', 'gemini', 'https://cloudcode-pa.googleapis.com'),
+  GEMINI_CLI_TRUST_WORKSPACE: {
+    agent: 'gemini',
+    display: 'flag',
+    risk: (v) =>
+      v === 'true'
+        ? {
+            level: 'LOW',
+            reason: tx(
+              'GEMINI_CLI_TRUST_WORKSPACE=true により、フォルダの信頼の確認を省き、プロジェクトの .gemini/settings.json・.env・MCP サーバーを読み込みます',
+              'GEMINI_CLI_TRUST_WORKSPACE=true skips the folder trust check and loads the project .gemini/settings.json, .env files, and MCP servers',
+            ),
+            recommendation: tx('CI などで使う場合は、リポジトリの .gemini/ の内容も確認してください。', 'When using it in CI, also review the .gemini/ contents of the repository.'),
+          }
+        : undefined,
+  },
+  GEMINI_CLI_HOME: {
+    agent: 'gemini',
+    display: 'path',
+    risk: (v) => ({
+      level: 'INFO',
+      reason: tx(
+        `GEMINI_CLI_HOME により、Gemini CLI のユーザー設定は ${v} から読まれます。AgentScope が -g で読む ~/.gemini の内容とは異なる可能性があります`,
+        `GEMINI_CLI_HOME makes Gemini CLI read user settings from ${v}, which may differ from ~/.gemini that AgentScope reads with -g`,
+      ),
+      recommendation: tx('そのディレクトリの .gemini/ も確認してください。', 'Also review .gemini/ in that directory.'),
+    }),
+  },
+  GEMINI_CLI_SYSTEM_SETTINGS_PATH: {
+    agent: 'gemini',
+    display: 'path',
+    risk: (v) => ({
+      level: 'INFO',
+      reason: tx(`Gemini CLI のシステム設定は ${v} から読まれます。`, `Gemini CLI reads system settings from ${v}.`),
+      recommendation: tx('そのファイルの内容も確認してください。', 'Also review that file.'),
+    }),
+  },
 
   // API の接続先
   ANTHROPIC_BASE_URL: baseUrl('ANTHROPIC_BASE_URL'),

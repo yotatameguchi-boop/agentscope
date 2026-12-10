@@ -3,6 +3,7 @@ import { envToSetting } from '../env/record.js';
 import { tx, type Text } from '../i18n.js';
 import { categorizeClaudeTool, ignoredReason, parseClaudeMcpJson, parseClaudeSettings, splitClaudeRule } from '../parsers/claude.js';
 import { emptyParsed, unparsed, type ParseContext } from '../parsers/common.js';
+import { toolEntryRule } from '../parsers/gemini.js';
 import type { AgentId, LaunchCommand, ParsedConfig, PermissionRule, PermissionSetting, RuleEffect } from '../types.js';
 import { parseJsonc } from '../util/jsonc.js';
 import { safeReadFile } from '../util/safeRead.js';
@@ -28,6 +29,8 @@ const CLAUDE_EXES = new Set(['claude']);
 const CURSOR_EXES = new Set(['agent', 'cursor-agent']);
 const CLAUDE_PACKAGES = /^@anthropic-ai\/claude-code(?:@.*)?$/;
 const CODEX_EXES = new Set(['codex']);
+const GEMINI_EXES = new Set(['gemini']);
+const GEMINI_PACKAGES = /^@google\/gemini-cli(?:@.*)?$/;
 const CODEX_PACKAGES = /^@openai\/codex(?:@.*)?$/;
 
 /** 起動コマンドの前に置かれうるラッパー（引数のコマンドをそのまま実行する） */
@@ -64,11 +67,13 @@ export function findInvocation(words: string[]): { agent: AgentId; exe: string; 
       while (j < words.length && words[j]!.startsWith('-')) j++;
       if (CLAUDE_PACKAGES.test(words[j] ?? '')) return { agent: 'claude-code', exe: 'claude', index: j, env };
       if (CODEX_PACKAGES.test(words[j] ?? '')) return { agent: 'codex', exe: 'codex', index: j, env };
+      if (GEMINI_PACKAGES.test(words[j] ?? '')) return { agent: 'gemini', exe: 'gemini', index: j, env };
       return undefined;
     }
     if (CLAUDE_EXES.has(base)) return { agent: 'claude-code', exe: base, index: i, env };
     if (CURSOR_EXES.has(base)) return { agent: 'cursor', exe: base, index: i, env };
     if (CODEX_EXES.has(base)) return { agent: 'codex', exe: base, index: i, env };
+    if (GEMINI_EXES.has(base)) return { agent: 'gemini', exe: base, index: i, env };
     return undefined;
   }
   return undefined;
@@ -201,6 +206,7 @@ export async function parseLaunch(words: string[], opts: LaunchOptions): Promise
 
   if (inv.agent === 'claude-code') await parseClaudeFlags(args, opts, ctx, out, at);
   else if (inv.agent === 'codex') parseCodexFlags(args, ctx, out, at);
+  else if (inv.agent === 'gemini') parseGeminiFlags(args, ctx, out, at);
   else parseCursorFlags(args, ctx, out, at);
   return out;
 }
@@ -489,6 +495,71 @@ function parseCodexFlags(args: string[], ctx: ParseContext, out: LaunchParsed, a
       case '--dangerously-bypass-hook-trust':
         option(flag);
         out.unparsed.push(unparsed(ctx, at(flag), tx('フックの信頼確認を省きます（フックの中身は解析しません）', 'Skips the hook trust check (hook contents are not analyzed)')));
+        break;
+    }
+  }
+}
+
+// ---- Gemini CLI（gemini）のフラグ ----------------------------------------------
+// https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md
+
+const GEMINI_VALUE = new Set([
+  '--approval-mode', '--include-directories', '--allowed-tools', '--allowed-mcp-server-names', '-m', '--model', '-p', '--prompt',
+  '-i', '--prompt-interactive', '-e', '--extensions', '-r', '--resume', '-o', '--output-format', '--admin-policy', '--policy', '--delete-session',
+]);
+
+function parseGeminiFlags(args: string[], ctx: ParseContext, out: LaunchParsed, at: (s: string) => string) {
+  const setting = (key: string, value: string, pointer: string) =>
+    out.settings.push({ agent: 'gemini', scope: 'cli', key, value: redactIfSecret(value), source: { file: ctx.file, pointer }, status: 'active', launchId: out.launch.launchId });
+  const option = (flag: string, value?: string) => out.launch.options.push(value === undefined ? { flag } : { flag, value: redactIfSecret(value) });
+  // 配列のオプションは、カンマ区切りでも、複数回指定でもよい
+  const list = (v: string | undefined) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+  for (const { flag, values } of readFlags(args, new Set(), GEMINI_VALUE)) {
+    const v = values[0];
+    switch (flag) {
+      case '-y':
+      case '--yolo':
+        setting('yolo', 'true', at(flag));
+        option(flag);
+        break;
+      case '--approval-mode':
+        if (v !== undefined) {
+          setting('approvalMode', v, at(flag));
+          option(flag, v);
+        }
+        break;
+      case '--skip-trust':
+        setting('skipTrust', 'true', at(flag));
+        option(flag);
+        break;
+      case '-s':
+      case '--sandbox':
+        setting('tools.sandbox', 'true', at(flag));
+        option(flag);
+        break;
+      case '--include-directories':
+        for (const d of list(v)) {
+          setting('includeDirectories', d, at(flag));
+          option(flag, d);
+        }
+        break;
+      case '--allowed-tools':
+        for (const t of list(v)) {
+          const r = toolEntryRule(ctx, t, 'allow', 'gemini.cli.allowed-tools', at(flag));
+          out.rules.push({ ...r, scope: 'cli', launchId: out.launch.launchId });
+          option(flag, t);
+        }
+        break;
+      case '--allowed-mcp-server-names':
+        if (v !== undefined) option(flag, v);
+        break;
+      case '--admin-policy':
+      case '--policy':
+        if (v !== undefined) {
+          option(flag, v);
+          out.unparsed.push(unparsed(ctx, at(flag), tx('起動時に指定されたポリシーファイルは読みません', 'Policy files given at launch are not read')));
+        }
         break;
     }
   }

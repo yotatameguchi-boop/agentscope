@@ -23,6 +23,7 @@ export function applyPrecedence(rules: PermissionRule[], settings: PermissionSet
   applyRuleShadowing(rules);
   applyModeLocks(settings);
   applyCodexRequirements(settings);
+  applyGeminiYoloLock(settings);
 }
 
 // ---- 管理設定の配布元 ------------------------------------------------------------
@@ -163,6 +164,8 @@ function applyRuleShadowing(rules: PermissionRule[]): void {
   const applies = (b: PermissionRule, r: PermissionRule) => b.scope !== 'cli' || (r.scope === 'cli' && b.launchId === r.launchId);
   for (const r of rules) {
     if (r.status !== 'active' || r.effect !== 'allow') continue;
+    // Gemini CLI は priority の高いルールが勝つ（deny が常に勝つわけではない）ため、打ち消しを判定しない
+    if (r.agent === 'gemini') continue;
     // deny が ask より先に評価される
     const deny = blockers.find((b) => b.effect === 'deny' && applies(b, r) && covers(b, r));
     const ask = deny ? undefined : blockers.find((b) => b.effect === 'ask' && applies(b, r) && covers(b, r));
@@ -198,6 +201,13 @@ const SCALAR_KEYS = new Set([
   'sandbox_workspace_write.network_access',
   'shell_environment_policy.inherit',
   'shell_environment_policy.ignore_default_excludes',
+  // Gemini CLI（優先順位はシステム設定 > プロジェクト > ユーザー。システムの既定値ファイルは読まない）
+  'general.defaultApprovalMode',
+  'security.folderTrust.enabled',
+  'security.disableYoloMode',
+  'admin.secureModeEnabled',
+  'tools.sandbox',
+  'tools.sandboxNetworkAccess',
 ]);
 
 /** project / local から設定できない defaultMode の値（設定しても上書きにならない） */
@@ -318,6 +328,20 @@ function applyCodexRequirements(settings: PermissionSetting[]): void {
           `The sandbox is not turned off, because allowed_sandbox_modes in ${sandboxReq.source.file} does not allow danger-full-access`,
         );
       }
+    }
+  }
+}
+
+/** Gemini CLI: security.disableYoloMode / admin.secureModeEnabled が true なら、起動オプションの YOLO モードも使えない */
+function applyGeminiYoloLock(settings: PermissionSetting[]): void {
+  const lock = settings.find(
+    (s) => s.agent === 'gemini' && s.status === 'active' && s.value === 'true' && (s.key === 'security.disableYoloMode' || (s.key === 'admin.secureModeEnabled' && s.scope === 'managed')),
+  );
+  if (!lock) return;
+  for (const s of settings) {
+    if (s.agent === 'gemini' && s.status === 'active' && ((s.key === 'approvalMode' && s.value === 'yolo') || s.key === 'yolo')) {
+      s.status = 'ignored';
+      s.statusNote = tx(`${lock.source.file} の ${lock.key} により YOLO モードは使えません`, `YOLO mode is disabled by ${lock.key} in ${lock.source.file}`);
     }
   }
 }

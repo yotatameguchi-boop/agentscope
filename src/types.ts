@@ -8,12 +8,13 @@ import type { SuppressedFinding } from './suppress.js';
 
 import type { Localized, Text } from './i18n.js';
 
-export type AgentId = 'claude-code' | 'cursor' | 'codex';
+export type AgentId = 'claude-code' | 'cursor' | 'codex' | 'gemini';
 
 export const AGENT_LABELS: Record<AgentId, string> = {
   'claude-code': 'Claude Code',
   cursor: 'Cursor',
   codex: 'Codex CLI',
+  gemini: 'Gemini CLI',
 };
 
 /** 設定が適用される範囲 */
@@ -47,6 +48,9 @@ export type ConfigKind =
   | 'codex-config'
   | 'codex-rules'
   | 'codex-requirements'
+  | 'gemini-settings'
+  | 'gemini-policy'
+  | 'gemini-trust'
   | 'unsupported';
 
 export type FileStatus =

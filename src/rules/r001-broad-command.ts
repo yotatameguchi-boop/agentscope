@@ -126,7 +126,12 @@ export const r001: SecurityRule = {
           pointer: r.source.pointer,
           evidence: redactIfSecret(r.raw),
           recommendation:
-            r.agent === 'codex'
+            r.agent === 'gemini'
+              ? tx(
+                  'tools.allowed やポリシーには「run_shell_command(git status)」や commandPrefix = "git status" のようにサブコマンドまで含めてください。',
+                  'Include the subcommand in tools.allowed or policies, such as "run_shell_command(git status)" or commandPrefix = "git status".',
+                )
+              : r.agent === 'codex'
               ? tx(
                   'prefix_rule の pattern には ["git", "status"] のようにサブコマンドまで含めてください。破壊的な操作は decision = "prompt" か "forbidden" にしてください。',
                   'Include the subcommand in the prefix_rule pattern, such as ["git", "status"], and use decision = "prompt" or "forbidden" for destructive operations.',

@@ -30,6 +30,21 @@ export interface DiscoverOptions {
   mdmPaths?: string[];
   /** Codex CLI の管理者の制約ファイル（requirements.toml） */
   codexRequirementsPath?: string;
+  /** Gemini CLI のシステム設定ディレクトリ（settings.json と policies/ の置き場所） */
+  geminiSystemDir?: string;
+}
+
+/** ポリシーディレクトリから読む .toml の上限。決まった1ディレクトリだけを、再帰せずに読む */
+async function tomlFiles(dir: string): Promise<string[]> {
+  try {
+    return (await fs.readdir(dir))
+      .filter((n) => n.endsWith('.toml') && !n.startsWith('.'))
+      .sort()
+      .slice(0, MAX_RULE_FILES)
+      .map((n) => path.join(dir, n));
+  } catch {
+    return [];
+  }
 }
 
 /** .codex/rules/ から読む .rules ファイルの上限。決まった1ディレクトリだけを、再帰せずに読む */
@@ -101,6 +116,22 @@ export async function discoverCandidates(opts: DiscoverOptions): Promise<Candida
       out.push({ agent: 'codex', kind: 'codex-config', scope: 'user', path: p(home, '.codex', 'config.toml') });
       for (const f of await ruleFiles(p(home, '.codex', 'rules'))) out.push({ agent: 'codex', kind: 'codex-rules', scope: 'user', path: f });
       if (opts.codexRequirementsPath) out.push({ agent: 'codex', kind: 'codex-requirements', scope: 'managed', path: opts.codexRequirementsPath });
+    }
+  }
+
+  if (opts.agents.includes('gemini')) {
+    // https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md
+    out.push({ agent: 'gemini', kind: 'gemini-settings', scope: 'project', path: p(root, '.gemini', 'settings.json'), confineTo: root });
+    // プロジェクトのポリシー（ワークスペースの層）は現在効かないが、置かれていれば読んで「無効」と示す
+    for (const f of await tomlFiles(p(root, '.gemini', 'policies'))) out.push({ agent: 'gemini', kind: 'gemini-policy', scope: 'project', path: f, confineTo: root });
+    if (opts.includeGlobal) {
+      out.push({ agent: 'gemini', kind: 'gemini-settings', scope: 'user', path: p(home, '.gemini', 'settings.json') });
+      out.push({ agent: 'gemini', kind: 'gemini-trust', scope: 'user', path: p(home, '.gemini', 'trustedFolders.json') });
+      for (const f of await tomlFiles(p(home, '.gemini', 'policies'))) out.push({ agent: 'gemini', kind: 'gemini-policy', scope: 'user', path: f });
+      if (opts.geminiSystemDir) {
+        out.push({ agent: 'gemini', kind: 'gemini-settings', scope: 'managed', path: p(opts.geminiSystemDir, 'settings.json') });
+        for (const f of await tomlFiles(p(opts.geminiSystemDir, 'policies'))) out.push({ agent: 'gemini', kind: 'gemini-policy', scope: 'managed', path: f });
+      }
     }
   }
 

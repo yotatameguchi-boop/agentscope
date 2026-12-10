@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-AIコーディングエージェント（Claude Code / Cursor / Codex CLI）の **権限設定を静的に分析し、セキュリティ上のリスクを可視化する** CLI ツールです。
+AIコーディングエージェント（Claude Code / Cursor / Codex CLI / Gemini CLI）の **権限設定を静的に分析し、セキュリティ上のリスクを可視化する** CLI ツールです。
 
 設定ファイルを読むだけで、エージェントや MCP サーバーの起動、設定されたコマンドの実行、外部への送信は行いません。
 
@@ -47,6 +47,7 @@ agentscope scan path/to/project    # ディレクトリを指定
 agentscope scan --agent claude     # Claude Code の設定だけ
 agentscope scan --agent cursor     # Cursor の設定だけ
 agentscope scan --agent codex      # Codex CLI の設定だけ
+agentscope scan --agent gemini     # Gemini CLI の設定だけ
 agentscope scan --format json      # JSON で出力
 agentscope scan --include-global   # ユーザー単位の設定も分析
 agentscope scan --launch "claude -p --dangerously-skip-permissions"   # 起動コマンドも分析（実行はしない）
@@ -203,10 +204,15 @@ AgentScope Security Report (v0.2.0)
 | Codex CLI | `.codex/rules/*.rules` | プロジェクト共有 | ○ | `prefix_rule(pattern=…, decision=…)`（`allow` / `prompt` / `forbidden`）。文字列だけで書かれた `prefix_rule` を読み、それ以外の Starlark は未解析として表示。ファイルを実行することはない |
 | Codex CLI | `~/.codex/config.toml`、`~/.codex/rules/*.rules` | ユーザー全体 | `-g` | 同上。加えて `[projects."<パス>"]` のうち対象ディレクトリの信頼状態（他のプロジェクトのパスは表示しない） |
 | Codex CLI | `/etc/codex/requirements.toml`（Windows は `%ProgramData%\OpenAI\Codex\requirements.toml`） | 組織の管理設定 | `-g` | `allowed_sandbox_modes`、`allowed_approval_policies`、`allowed_approvals_reviewers`、`allowed_web_search_modes`、`allowed_permission_profiles`。許されていない値は `ignored` にする |
+| Gemini CLI | `.gemini/settings.json` | プロジェクト共有 | ○ | `general.defaultApprovalMode`、`tools.allowed` / `confirmationRequired` / `exclude`（`run_shell_command(git)` の形）、`tools.sandbox*`、`mcp.allowed` / `excluded`、`security.*`（`folderTrust.enabled`、`disableYoloMode` など）、`mcpServers`（`trust` を含む）。`hooks`、`tools.discoveryCommand` / `callCommand`、`mcp.serverCommand` は中身を出さずに I003 で示す。Gemini CLI は信頼済みのフォルダでだけ使う |
+| Gemini CLI | `.gemini/policies/*.toml` | プロジェクト共有 | ○ | 読むが、常に `ignored` にする（ワークスペースのポリシーは現在効かないと公式ドキュメントに記載。issue #18186） |
+| Gemini CLI | `~/.gemini/settings.json`、`~/.gemini/policies/*.toml` | ユーザー全体 | `-g` | 同上。ポリシーは `commandPrefix`・`toolName`・`mcpName` のルールを読み、`argsPattern` / `commandRegex` / `toolAnnotations` / `subagent` で絞り込むルールは未解析として表示 |
+| Gemini CLI | `~/.gemini/trustedFolders.json` | ユーザー全体 | `-g` | 対象ディレクトリの信頼状態だけ（最も長く一致するパスが勝ち、`TRUST_PARENT` は親を信頼）。他のパスは表示しない |
+| Gemini CLI | `/etc/gemini-cli/`（Linux）、`/Library/Application Support/GeminiCli/`（macOS）、`C:\ProgramData\gemini-cli\`（Windows）の `settings.json` と `policies/*.toml` | 組織の管理設定 | `-g` | システム設定は他のすべてのファイルより優先される |
 | Claude Code | `~/.claude/remote-settings.json`（サーバー配信の管理設定のローカルキャッシュ）、macOS の構成プロファイル `/Library/Managed Preferences/[<ユーザー>/]com.anthropic.claudecode.plist`（XML・バイナリとも、`plutil` を使わずに読む） | 組織の管理設定 | `-g` | [組織の管理設定](#組織の管理設定)を参照 |
 | Claude Code | `managed-settings.json`、`managed-settings.d/*.json`、`managed-mcp.json` | 組織の管理設定 | `-g` | `/Library/Application Support/ClaudeCode/`（macOS）、`/etc/claude-code/`（Linux / WSL）、`C:\Program Files\ClaudeCode\`（Windows）。最優先。Claude Code と同じく `managed-settings.json` を先に、続いて `managed-settings.d/*.json` を名前順に合成します（隠しファイルは除外）。単一値は後のファイルが勝ち、リストは結合し、`env` / `sandbox` はキーごとに合成します |
 
-JSON と JSONC（コメント・末尾カンマ）の両方を読めます。Codex CLI の設定は TOML です。
+JSON と JSONC（コメント・末尾カンマ）の両方を読めます。Codex CLI の設定と Gemini CLI のポリシーは TOML です。
 
 ### 起動時のオプション
 
@@ -221,13 +227,14 @@ JSON と JSONC（コメント・末尾カンマ）の両方を読めます。Cod
 | `.github/workflows/*.yml` の `run:` 行と、`anthropics/claude-code-action` の `claude_args:` 入力 | 既定 |
 | `~/.zshrc`、`~/.bashrc`、`~/.bash_profile`、`~/.profile`、`~/.zprofile`、`~/.config/fish/config.fish`（alias とコマンド） | `-g` 指定時 |
 
-オプションの解析は `--` で止め、それ以降は位置引数として扱います。認識する起動は `claude`、`npx @anthropic-ai/claude-code`、`agent`、`cursor-agent`、`codex`、`npx @openai/codex` です。`env`・`exec`・`timeout` や、先頭の `VAR=値` の代入を挟んでいても認識します。
+オプションの解析は `--` で止め、それ以降は位置引数として扱います。認識する起動は `claude`、`npx @anthropic-ai/claude-code`、`agent`、`cursor-agent`、`codex`、`npx @openai/codex`、`gemini`、`npx @google/gemini-cli` です。`env`・`exec`・`timeout` や、先頭の `VAR=値` の代入を挟んでいても認識します。
 
 | エージェント | 解析するオプション |
 | --- | --- |
 | Claude Code | `--permission-mode`、`--dangerously-skip-permissions`、`--allow-dangerously-skip-permissions`、`--allowedTools`、`--disallowedTools`、`--add-dir`、`--settings`（インライン JSON か対象ディレクトリ内のファイル）、`--mcp-config`（同）、`--tools`、`--setting-sources`、`--strict-mcp-config`、`--bare`、`--safe-mode`、`--restricted` |
 | Cursor（`agent`） | `--force` / `--yolo`、`--approve-mcps`、`--sandbox`、`--trust`、`--api-key`（値は表示しない） |
 | Codex CLI（`codex`） | `--yolo` / `--dangerously-bypass-approvals-and-sandbox`、`-s` / `--sandbox`、`-a` / `--ask-for-approval`、`--approve-for-me`、`--add-dir`、`--search`、上記のキーに対する `-c key=value`（それ以外の上書きは値を出さずに未解析として表示）、`-p` / `--profile`、`--dangerously-bypass-hook-trust` |
+| Gemini CLI（`gemini`） | `--yolo` / `-y`、`--approval-mode`、`--skip-trust`、`--sandbox`、`--allowed-tools`、`--include-directories`、`--allowed-mcp-server-names`、`--admin-policy` / `--policy`（ファイルは読まない） |
 
 起動オプションは `cli` という独立したスコープとして扱います。
 
@@ -275,6 +282,8 @@ JSON と JSONC（コメント・末尾カンマ）の両方を読めます。Cod
 
 Codex CLI はさらに別の仕組みで、`sandbox_mode` がコマンドの操作範囲を、`approval_policy` が承認を求めるタイミングを決めます。`.rules` の `prefix_rule` はコマンドのルールに変換します（`allow` → 許可、`prompt` → 確認、`forbidden` → 拒否。前方一致で、複数一致したら最も厳しいものが勝つ）。`["git", ["status", "diff"]]` のような候補は1つずつのルールに展開します（最大32件）。
 
+Gemini CLI はルールの衝突を「deny が常に勝つ」ではなくポリシーの `priority` で決めるため、Gemini の allow ルールを deny / ask ルールで打ち消されたとは判定しません。`tools.allowed` とポリシーのルールは allow / ask / deny のルールに変換し（`ask_user` → 確認）、`mcpServers.<名前>.trust: true` はそのサーバーの全ツールの allow ルールとして扱います。
+
 ### 組織の管理設定
 
 Claude Code は管理設定を複数の配布元から読みます。優先順位は サーバー配信 > MDM（macOS の構成プロファイル / Windows の HKLM レジストリ）> ファイル です。既定（`"first-wins"`）では、ポリシーのキーを持つ最上位の配布元だけが使われます。最上位の配布元に `managedSourcesBehavior: "merge"` があれば、すべての配布元を使い、上位の値が勝ちます。AgentScope も同じ規則で判定します。
@@ -303,14 +312,15 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
 | --- | --- | --- |
 | R001 | 広範囲のコマンド実行を自動承認する設定（`Bash`、`Bash(python3 *)`、`Bash(python3 -c *)`、`Bash(npm exec *)`、`Bash(timeout *)`、Cursor の `bash`、Cursor CLI の `Shell(*)` など） | HIGH / MEDIUM |
 | R002 | すべての MCP ツールを自動承認する設定（`mcp__server`、`*:*`、`enableAllProjectMcpServers` など） | HIGH / MEDIUM / INFO |
-| R003 | 権限チェックを大幅に緩和する設定（`defaultMode: bypassPermissions`、`skipDangerousModePermissionPrompt`、Codex の `sandbox_mode = "danger-full-access"`・`approval_policy = "never"`・`--yolo` など） | HIGH / MEDIUM / LOW |
+| R003 | 権限チェックを大幅に緩和する設定（`defaultMode: bypassPermissions`、`skipDangerousModePermissionPrompt`、Codex の `sandbox_mode = "danger-full-access"`・`approval_policy = "never"`・`--yolo`、Gemini の `--approval-mode=yolo`・`security.folderTrust.enabled: false` など） | HIGH / MEDIUM / LOW |
 | R004 | 認証情報らしき文字列の直書き（既知のトークン形式、キー名、URL 内の認証情報） | HIGH / MEDIUM |
-| R005 | 広範囲のファイル操作を許可する設定（パス限定のない `Edit`、`Read(~/**)`、`.claude/**` や `.github/workflows/**` の書き換え、`~/.aws` の読み取り、ホームや重要なパスを含む Codex の `writable_roots` / `--add-dir` など） | HIGH / MEDIUM / LOW |
+| R005 | 広範囲のファイル操作を許可する設定（パス限定のない `Edit`、`Read(~/**)`、`.claude/**` や `.github/workflows/**` の書き換え、`~/.aws` の読み取り、ホームや重要なパスを含む Codex の `writable_roots` / `--add-dir`、Gemini の `tools.allowed` の `write_file`・`--include-directories ~` など） | HIGH / MEDIUM / LOW |
 | R006 | 任意の通信先へのアクセスを許可する設定（`WebFetch`、`WebFetch(domain:*)`、`sandbox.network.allowedDomains` の `"*"`、Cursor CLI の `WebFetch(*)`、Codex の `sandbox_workspace_write.network_access = true`） | MEDIUM |
 | R007 | 安全機能や通信先を変える環境変数（[環境変数](#環境変数)を参照） | HIGH / MEDIUM / LOW / INFO |
 | R008 | 組織の管理設定が正しく適用されない（Claude Code が起動を拒否する、管理設定を読めない） | MEDIUM / LOW |
 | I001 | MCP サーバーの実際のツール一覧は未検証であることの明示 | INFO |
 | I002 | Cursor の IDE 側設定（Run Mode など）は未検証であることの明示 | INFO |
+| I006 | Gemini CLI で確認できなかった範囲の明示（`-g` なしでのフォルダの信頼、システムの既定値、拡張機能、`.env`、正規表現のポリシー） | INFO |
 | I005 | Codex CLI で確認できなかった範囲の明示（`-g` なしでのプロジェクトの信頼状態、MDM・クラウドから配布される requirements、プロファイル） | INFO |
 | I003 | 自動実行されるコマンド（フック、`statusLine`、`apiKeyHelper` など）が設定されていることの明示。中身は表示しない | INFO |
 | I004 | 組織の管理設定の配布元（見つかったもの・使われるもの・確認できなかった範囲）を示す（`-g` 指定時） | INFO |
@@ -339,6 +349,7 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
   - 上記の場所に書かれていない起動オプション・環境変数（ターミナルで直接入力したものなど）。`--launch` や `--include-env` を使えば分析できます。一覧にない環境変数
   - Cursor の IDE 設定（Run Mode、設定画面で登録した許可リスト）
   - Codex CLI: macOS の MDM（`com.openai.codex`）やクラウドから配布される requirements、プロファイル（`[profiles.*]` / `--profile`）、権限プロファイル（`[permissions.*]`）、MCP サーバーの `default_tools_approval_mode` の意味、`prefix_rule` 以外の Starlark、`~/.codex` 以外の `$CODEX_HOME`
+  - Gemini CLI: `system-defaults.json`、拡張機能、管理者が配布する MCP サーバー（`admin.mcp.config`）、`.env`、IDE からの信頼の通知、正規表現で絞り込むポリシー、`policyPaths`、`~/.gemini` 以外の `$GEMINI_CLI_HOME`。`tools.allowed` の読み取り系ツールは、Gemini CLI の既定のポリシーで許可済みのため検出しない
   - MCP サーバーが実際に提供するツールと、その操作範囲
   - プラグイン、フック、`apiKeyHelper` などのコマンドの中身
 - 優先順位は確実に言える場合だけ解決します（[優先順位と有効性](#優先順位と有効性)を参照）。ルールの部分的な重なりや、起動時のオプションは考慮しません
@@ -348,6 +359,7 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
   - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions) / [Environment variables](https://code.claude.com/docs/en/env-vars) / [CLI reference](https://code.claude.com/docs/en/cli-reference)
   - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp)。2026年12月時点でこれらの URL は docs.grok.com（Grok Build）に転送されます。`permissions.json` と `mcp.json` の記載は転送先にもありますが、Cursor CLI の `cli.json` / `cli-config.json` は記載を確認できなかったため、2026年10月時点の仕様のまま解析しています（I002 で表示します）
   - Codex CLI: [Configuration reference](https://developers.openai.com/codex/config-reference) / [Approvals and security](https://developers.openai.com/codex/agent-approvals-security) / [Rules](https://developers.openai.com/codex/agent-configuration/rules) / [Managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) / [CLI reference](https://developers.openai.com/codex/cli/reference)
+  - Gemini CLI（v0.73.0）: [Configuration](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) / [Policy engine](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/policy-engine.md) / [Trusted folders](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md) / [CLI reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md)。信頼フォルダのページには「既定で無効」とありますが、設定リファレンスと実装（`packages/cli/src/config/trustedFolders.ts`）では `security.folderTrust.enabled` の既定は `true` です。AgentScope は実装に合わせています
 
 ## JSON 出力
 
@@ -397,6 +409,7 @@ src/
   parsers/claude.ts        Claude Code パーサー
   parsers/cursor.ts        Cursor パーサー
   parsers/codex.ts         Codex CLI パーサー（config.toml / .rules / requirements.toml）
+  parsers/gemini.ts        Gemini CLI パーサー（settings.json / ポリシー / trustedFolders.json）
   parsers/common.ts        MCP サーバー定義など共通処理
   rules/r00x-*.ts          Security Rule Engine：検査ルール（1ルール1ファイル）
   report/terminal.ts|json.ts  Report Generator

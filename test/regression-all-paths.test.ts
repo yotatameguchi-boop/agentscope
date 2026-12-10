@@ -30,6 +30,8 @@ describe('回帰: すべての入力経路で秘密情報を出力しない', ()
       '.devcontainer/devcontainer.json': json({ containerEnv: { HTTPS_PROXY: `http://u:${K}@proxy` }, postCreateCommand: `claude --settings '{"env":{"X_TOKEN":"${G}"}}'` }),
       Makefile: `ai:\n\tclaude --setting-sources ${K}\n`,
       '.codex/config.toml': `sandbox_mode = "${K}"\n[sandbox_workspace_write]\nwritable_roots = ["/tmp/${G}"]\n[mcp_servers.${G}]\ncommand = "/opt/${K}/bin"\nenv = { T = "${K}" }\nhttp_headers = { "${K}" = "${G}" }\n`,
+      '.gemini/settings.json': json({ [K]: 1, general: { defaultApprovalMode: K }, tools: { allowed: [`run_shell_command(echo ${K})`, `mcp_${G}_x`], sandboxAllowedPaths: [`/tmp/${G}`] }, mcp: { excluded: [G] }, mcpServers: { [G]: { httpUrl: `https://u:${K}@h.example/?k=${K}`, headers: { [K]: G }, env: { T: K }, trust: true } } }),
+      '.gemini/policies/p.toml': `[[rule]]\ncommandPrefix = "echo ${K}"\ndecision = "allow"\n[[rule]]\nmcpName = "${G}"\ntoolName = "${K}"\ndecision = "allow"\n`,
       '.codex/rules/default.rules': `prefix_rule(pattern = ["echo", "${K}"], decision = "allow")\n`,
     });
     // シェルの設定ファイル（-g）の経路は test/env.test.ts と test/launch.test.ts で確認している
@@ -44,6 +46,7 @@ describe('回帰: すべての入力経路で秘密情報を出力しない', ()
             'node', 'a', 'scan', root, '--format', format, '--lang', lang, '-e',
             '--launch', `ANTHROPIC_API_KEY=${K} claude --mcp-config '{"mcpServers":{"x":{"command":"node","env":{"T":"${G}"}}}}'`,
             '--launch', `claude --add-dir ${G}`,
+            '--launch', `GEMINI_API_KEY=${K} gemini --approval-mode ${G} --allowed-tools run_shell_command(${K}) --include-directories /tmp/${G}`,
             '--launch', `codex -s ${K} --add-dir /tmp/${G} -c model_providers.x.key="${K}"`,
           ]);
           expect(out, `${lang}/${format}`).not.toContain(K);

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Gemini CLI support (`--agent gemini`): `.gemini/settings.json`, and with `-g` `~/.gemini/settings.json`, `~/.gemini/policies/*.toml`, `~/.gemini/trustedFolders.json`, and the system `settings.json` / `policies/`. Project policies are read but marked `ignored` (not applied by Gemini CLI). Launch options of `gemini` (`--yolo`, `--approval-mode`, `--skip-trust`, `--allowed-tools`, `--include-directories` …) and the `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `GOOGLE_GEMINI_BASE_URL` / `GEMINI_CLI_TRUST_WORKSPACE` / `GEMINI_CLI_HOME` environment variables. New info check I006
+- I003 also reports Codex CLI `notify`
+
 ## 0.2.0 (2026-12-10)
 
 ### Added

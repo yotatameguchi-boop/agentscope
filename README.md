@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-A CLI that **statically analyzes the permission settings of AI coding agents (Claude Code / Cursor / Codex CLI) and surfaces security risks**.
+A CLI that **statically analyzes the permission settings of AI coding agents (Claude Code / Cursor / Codex CLI / Gemini CLI) and surfaces security risks**.
 
 It only reads configuration files. It never starts the agent or any MCP server, never runs configured commands, and never sends anything over the network.
 
@@ -47,6 +47,7 @@ agentscope scan path/to/project    # analyze another directory
 agentscope scan --agent claude     # Claude Code settings only
 agentscope scan --agent cursor     # Cursor settings only
 agentscope scan --agent codex      # Codex CLI settings only
+agentscope scan --agent gemini     # Gemini CLI settings only
 agentscope scan --format json      # JSON output
 agentscope scan --include-global   # also analyze user-level settings
 agentscope scan --lang en          # English output
@@ -204,10 +205,15 @@ Missing files are skipped without error. AgentScope does not walk directories; i
 | Codex CLI | `.codex/rules/*.rules` | project, shared | yes | `prefix_rule(pattern=…, decision=…)` (`allow` / `prompt` / `forbidden`). Only string-literal `prefix_rule` calls are read; any other Starlark is listed as not analyzed. The file is never executed |
 | Codex CLI | `~/.codex/config.toml`, `~/.codex/rules/*.rules` | user-wide | `-g` | same as above, plus the trust level of the target directory in `[projects."<path>"]` (other project paths are never shown) |
 | Codex CLI | `/etc/codex/requirements.toml` (`%ProgramData%\OpenAI\Codex\requirements.toml` on Windows) | organization-managed | `-g` | `allowed_sandbox_modes`, `allowed_approval_policies`, `allowed_approvals_reviewers`, `allowed_web_search_modes`, `allowed_permission_profiles`; values they forbid are marked `ignored` |
+| Gemini CLI | `.gemini/settings.json` | project, shared | yes | `general.defaultApprovalMode`, `tools.allowed` / `confirmationRequired` / `exclude` (`run_shell_command(git)` style), `tools.sandbox*`, `mcp.allowed` / `excluded`, `security.*` (`folderTrust.enabled`, `disableYoloMode`, …), `mcpServers` (including `trust`). `hooks`, `tools.discoveryCommand` / `callCommand`, `mcp.serverCommand` are reported by I003 without their contents. Gemini CLI uses it only in trusted folders |
+| Gemini CLI | `.gemini/policies/*.toml` | project, shared | yes | read, but always marked `ignored`: the workspace policy tier is currently non-functional (documented, issue #18186) |
+| Gemini CLI | `~/.gemini/settings.json`, `~/.gemini/policies/*.toml` | user-wide | `-g` | same as above. Policy rules with `commandPrefix`, `toolName`, `mcpName` are read; rules narrowed by `argsPattern` / `commandRegex` / `toolAnnotations` / `subagent` are listed as not analyzed |
+| Gemini CLI | `~/.gemini/trustedFolders.json` | user-wide | `-g` | only the trust level of the target directory (longest matching path wins; `TRUST_PARENT` trusts the parent). Other paths are never shown |
+| Gemini CLI | `settings.json`, `policies/*.toml` in `/etc/gemini-cli/` (Linux), `/Library/Application Support/GeminiCli/` (macOS), `C:\ProgramData\gemini-cli\` (Windows) | organization-managed | `-g` | system settings override every other file |
 | Claude Code | `~/.claude/remote-settings.json` (local cache of server-managed settings), the macOS configuration profile `/Library/Managed Preferences/[<user>/]com.anthropic.claudecode.plist` (XML or binary, read without `plutil`) | organization-managed | `-g` | see [Organization-managed settings](#organization-managed-settings) |
 | Claude Code | `managed-settings.json`, `managed-settings.d/*.json`, `managed-mcp.json` | organization-managed | `-g` | in `/Library/Application Support/ClaudeCode/` (macOS), `/etc/claude-code/` (Linux / WSL), `C:\Program Files\ClaudeCode\` (Windows). Highest precedence. As in Claude Code, `managed-settings.json` is merged first and then `managed-settings.d/*.json` in name order (hidden files skipped): single values from a later file win, lists are combined, and `env` / `sandbox` merge key by key |
 
-Both JSON and JSONC (comments, trailing commas) are supported. Codex CLI files are TOML.
+Both JSON and JSONC (comments, trailing commas) are supported. Codex CLI files and Gemini CLI policies are TOML.
 
 ### Launch options
 
@@ -222,13 +228,14 @@ Launch options such as `claude --dangerously-skip-permissions` or `agent --force
 | `.github/workflows/*.yml` `run:` lines and the `claude_args:` input of `anthropics/claude-code-action` | by default |
 | `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.zprofile`, `~/.config/fish/config.fish` (aliases and commands) | with `-g` |
 
-Option parsing stops at `--`; anything after it is treated as a positional argument. Recognized invocations are `claude`, `npx @anthropic-ai/claude-code`, `agent`, `cursor-agent`, `codex`, and `npx @openai/codex`, also behind `env`, `exec`, `timeout`, and leading `VAR=value` assignments.
+Option parsing stops at `--`; anything after it is treated as a positional argument. Recognized invocations are `claude`, `npx @anthropic-ai/claude-code`, `agent`, `cursor-agent`, `codex`, `npx @openai/codex`, `gemini`, and `npx @google/gemini-cli`, also behind `env`, `exec`, `timeout`, and leading `VAR=value` assignments.
 
 | Agent | Options analyzed |
 | --- | --- |
 | Claude Code | `--permission-mode`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--allowedTools`, `--disallowedTools`, `--add-dir`, `--settings` (inline JSON or a file inside the target directory), `--mcp-config` (same), `--tools`, `--setting-sources`, `--strict-mcp-config`, `--bare`, `--safe-mode`, `--restricted` |
 | Cursor (`agent`) | `--force` / `--yolo`, `--approve-mcps`, `--sandbox`, `--trust`, `--api-key` (value never shown) |
 | Codex CLI (`codex`) | `--yolo` / `--dangerously-bypass-approvals-and-sandbox`, `-s` / `--sandbox`, `-a` / `--ask-for-approval`, `--approve-for-me`, `--add-dir`, `--search`, `-c key=value` for the keys above (other overrides are listed as not analyzed, without their values), `-p` / `--profile`, `--dangerously-bypass-hook-trust` |
+| Gemini CLI (`gemini`) | `--yolo` / `-y`, `--approval-mode`, `--skip-trust`, `--sandbox`, `--allowed-tools`, `--include-directories`, `--allowed-mcp-server-names`, `--admin-policy` / `--policy` (files not read) |
 
 Launch options are treated as a separate scope, `cli`:
 
@@ -276,6 +283,8 @@ Both agents' settings are converted into a common format (`PermissionRule`), whi
 
 Codex CLI is different again: `sandbox_mode` decides what commands can touch and `approval_policy` decides when Codex asks. `prefix_rule` entries in `.rules` files become command rules (`allow` → allow, `prompt` → ask, `forbidden` → deny, matched by prefix; the strictest matching rule wins). Alternatives such as `["git", ["status", "diff"]]` are expanded into one rule each (up to 32).
 
+Gemini CLI resolves conflicts by policy `priority` rather than "deny always wins", so AgentScope never marks a Gemini allow rule as overridden by a deny or ask rule. `tools.allowed` entries and policy rules become allow / ask / deny rules (`ask_user` → ask); `mcpServers.<name>.trust: true` becomes an allow rule for every tool of that server.
+
 ### Organization-managed settings
 
 Claude Code reads managed settings from several sources, ranked server-managed > MDM (macOS configuration profile / Windows HKLM registry) > files. By default (`"first-wins"`), only the highest-ranked source that has a policy key is used; with `managedSourcesBehavior: "merge"` in the top source, every source is used and higher-ranked values win. AgentScope follows the same rules:
@@ -304,14 +313,15 @@ Only cases that are certain are treated as neutralized. When a deny rule covers 
 | --- | --- | --- |
 | R001 | Broad command execution is auto-approved (`Bash`, `Bash(python3 *)`, `Bash(python3 -c *)`, `Bash(npm exec *)`, `Bash(timeout *)`, `bash` in Cursor, Cursor CLI `Shell(*)`, etc.) | HIGH / MEDIUM |
 | R002 | All MCP tools are auto-approved (`mcp__server`, `*:*`, `enableAllProjectMcpServers`, etc.) | HIGH / MEDIUM / INFO |
-| R003 | Permission checks are significantly relaxed (`defaultMode: bypassPermissions`, `skipDangerousModePermissionPrompt`, Codex `sandbox_mode = "danger-full-access"`, `approval_policy = "never"`, `--yolo`, etc.) | HIGH / MEDIUM / LOW |
+| R003 | Permission checks are significantly relaxed (`defaultMode: bypassPermissions`, `skipDangerousModePermissionPrompt`, Codex `sandbox_mode = "danger-full-access"`, `approval_policy = "never"`, `--yolo`, Gemini `--approval-mode=yolo`, `security.folderTrust.enabled: false`, etc.) | HIGH / MEDIUM / LOW |
 | R004 | Credential-like strings written directly (known token formats, key names, credentials in URLs) | HIGH / MEDIUM |
-| R005 | Broad file access is allowed (`Edit` without a path, `Read(~/**)`, edits to `.claude/**`, `.github/workflows/**`, reading `~/.aws`, Codex `writable_roots` / `--add-dir` covering home or sensitive paths, etc.) | HIGH / MEDIUM / LOW |
+| R005 | Broad file access is allowed (`Edit` without a path, `Read(~/**)`, edits to `.claude/**`, `.github/workflows/**`, reading `~/.aws`, Codex `writable_roots` / `--add-dir` covering home or sensitive paths, Gemini `write_file` in `tools.allowed`, `--include-directories ~`, etc.) | HIGH / MEDIUM / LOW |
 | R006 | Network access to any destination is allowed (`WebFetch`, `WebFetch(domain:*)`, `"*"` in `sandbox.network.allowedDomains`, Cursor CLI `WebFetch(*)`, Codex `sandbox_workspace_write.network_access = true`) | MEDIUM |
 | R007 | Environment variables that turn off safety checks or change the API endpoint (see [Environment variables](#environment-variables)) | HIGH / MEDIUM / LOW / INFO |
 | R008 | Organization-managed settings are not applied correctly (Claude Code refuses to start, or the policy cannot be read) | MEDIUM / LOW |
 | I001 | States that the actual tool list of MCP servers is not verified | INFO |
 | I002 | States that Cursor IDE settings (such as Run Mode) are not verified | INFO |
+| I006 | States what could not be checked for Gemini CLI: folder trust (without `-g`), system defaults, extensions, `.env` files, regex-based policies | INFO |
 | I005 | States what could not be checked for Codex CLI: project trust (without `-g`), requirements delivered by MDM or the cloud, profiles | INFO |
 | I003 | States that automatically executed commands are configured (hooks, `statusLine`, `apiKeyHelper`, etc.); their contents are not shown | INFO |
 | I004 | Lists organization-managed settings sources found and in effect, and what could not be checked (with `-g`) | INFO |
@@ -340,6 +350,7 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
   - Launch options and environment variables that are not found in the locations above (for example typed directly in a terminal) unless you pass them with `--launch` or `--include-env`; environment variables outside the catalog
   - Cursor IDE settings (Run Mode, allowlists registered in the settings UI)
   - Codex CLI: requirements delivered by macOS MDM (`com.openai.codex`) or the cloud, profiles (`[profiles.*]` / `--profile`), permission profiles (`[permissions.*]`), the meaning of `default_tools_approval_mode` for MCP servers, Starlark beyond literal `prefix_rule` calls, `$CODEX_HOME` other than `~/.codex`
+  - Gemini CLI: `system-defaults.json`, extensions, admin-provided MCP servers (`admin.mcp.config`), `.env` files, trust signals from the IDE, policies narrowed by regexes, `policyPaths`, `$GEMINI_CLI_HOME` other than `~/.gemini`. Read-only tools in `tools.allowed` are not reported, because Gemini CLI's default policy already allows them
   - The tools MCP servers actually provide, and what they can reach
   - The contents of plugins, hooks, `apiKeyHelper`, and other commands
 - Precedence is resolved only for certain cases (see [Precedence and effectiveness](#precedence-and-effectiveness)). Partial overlaps between rules, and command-line flags, are not taken into account
@@ -349,6 +360,7 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
   - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions) / [Environment variables](https://code.claude.com/docs/en/env-vars) / [CLI reference](https://code.claude.com/docs/en/cli-reference)
   - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp). As of December 2026 these URLs redirect to docs.grok.com (Grok Build). `permissions.json` and `mcp.json` are still documented there, but `cli.json` / `cli-config.json` of the Cursor CLI could not be found, so they are still analyzed per the October 2026 specification (reported by I002)
   - Codex CLI: [Configuration reference](https://developers.openai.com/codex/config-reference) / [Approvals and security](https://developers.openai.com/codex/agent-approvals-security) / [Rules](https://developers.openai.com/codex/agent-configuration/rules) / [Managed configuration](https://developers.openai.com/codex/enterprise/managed-configuration) / [CLI reference](https://developers.openai.com/codex/cli/reference)
+  - Gemini CLI (v0.73.0): [Configuration](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md) / [Policy engine](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/policy-engine.md) / [Trusted folders](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/trusted-folders.md) / [CLI reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/cli-reference.md). The trusted-folders page says the feature is disabled by default, but the configuration reference and the implementation (`packages/cli/src/config/trustedFolders.ts`) default `security.folderTrust.enabled` to `true`; AgentScope follows the implementation
 
 ## JSON output
 
@@ -398,6 +410,7 @@ src/
   parsers/claude.ts        Claude Code parser
   parsers/cursor.ts        Cursor parser
   parsers/codex.ts         Codex CLI parser (config.toml / .rules / requirements.toml)
+  parsers/gemini.ts        Gemini CLI parser (settings.json / policies / trustedFolders.json)
   parsers/common.ts        shared logic such as MCP server definitions
   rules/r00x-*.ts          Security Rule Engine: one check per file
   report/terminal.ts|json.ts  Report Generator
