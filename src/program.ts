@@ -2,6 +2,7 @@ import { Command, Option } from 'commander';
 import { z } from 'zod';
 import { detectLang, LANGS, type Lang } from './i18n.js';
 import { renderJson } from './report/json.js';
+import { renderMarkdown } from './report/markdown.js';
 import { renderSarif } from './report/sarif.js';
 import { renderTerminal } from './report/terminal.js';
 import { localizeResult, scan } from './scan.js';
@@ -16,7 +17,7 @@ const AGENT_MAP: Record<'claude' | 'cursor' | 'all', AgentId[]> = {
 
 const ScanCliOptions = z.object({
   agent: z.enum(['claude', 'cursor', 'all']),
-  format: z.enum(['text', 'json', 'sarif']),
+  format: z.enum(['text', 'json', 'sarif', 'markdown']),
   failOn: z.enum(['high', 'medium', 'low', 'info', 'none']),
   ignoreFile: z.union([z.string(), z.literal(false)]).optional(),
   includeGlobal: z.boolean(),
@@ -126,7 +127,7 @@ export function buildProgram(io: ProgramIO = defaultIO, lang: Lang = detectLang(
     .description(t.scan)
     .argument('[dir]', t.dir, '.')
     .addOption(new Option('-a, --agent <agent>', t.agent).choices(['claude', 'cursor', 'all']).default('all'))
-    .addOption(new Option('-f, --format <format>', t.format).choices(['text', 'json', 'sarif']).default('text'))
+    .addOption(new Option('-f, --format <format>', t.format).choices(['text', 'json', 'sarif', 'markdown']).default('text'))
     .addOption(new Option('--fail-on <level>', t.failOn).choices(['high', 'medium', 'low', 'info', 'none']).default('none'))
     .option('--ignore-file <path>', t.ignoreFile)
     .option('--no-ignore-file', t.noIgnoreFile)
@@ -156,6 +157,8 @@ export function buildProgram(io: ProgramIO = defaultIO, lang: Lang = detectLang(
         io.write(renderJson(result));
       } else if (opts.format === 'sarif') {
         io.write(renderSarif(result));
+      } else if (opts.format === 'markdown') {
+        io.write(renderMarkdown(result));
       } else {
         const color = opts.color && io.isTTY && !process.env.NO_COLOR;
         io.write(renderTerminal(result, { color }));

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildProgram } from '../src/program.js';
 import { scan } from '../src/scan.js';
+import { VERSION } from '../src/version.js';
 import { FAKE, FIXTURES, makeDir, snapshot } from './helpers.js';
 
 async function runCli(args: string[]): Promise<string> {
@@ -76,7 +77,7 @@ describe('CLI', () => {
   it('JSON 出力はパースでき、主要なキーを持つ', async () => {
     const out = await runCli(['scan', path.join(FIXTURES, 'risky-project'), '--format', 'json', '--agent', 'cursor']);
     const json = JSON.parse(out);
-    expect(json.tool).toEqual({ name: 'agentscope', version: '0.1.0' });
+    expect(json.tool).toEqual({ name: 'agentscope', version: VERSION });
     expect(json.agents).toEqual(['cursor']);
     expect(Object.keys(json)).toEqual(
       expect.arrayContaining(['files', 'rules', 'settings', 'mcpServers', 'findings', 'unparsed', 'summary', 'disclaimer']),

@@ -212,3 +212,28 @@ describe('SARIF', () => {
     expect(JSON.parse(out).runs[0].results.length).toBeGreaterThan(0);
   });
 });
+
+describe('Markdown 出力', () => {
+  it('件数の表と検出の表を出す', async () => {
+    const root = await makeDir({ '.claude/settings.json': SETTINGS });
+    const { out } = await cli(root, '--format', 'markdown');
+    expect(out).toContain('## AgentScope Security Report');
+    expect(out).toMatch(/\| 🔴 HIGH \| [1-9]/);
+    expect(out).toContain('| R001 |');
+    expect(out).toContain('.claude/settings.json:5');
+  });
+
+  it('設定ファイル由来の文字列で表や HTML を壊せず、メンションも飛ばない', async () => {
+    const evil = 'Bash(x | y <img src=x onerror=alert(1)> @octocat `z`\nnext)';
+    const root = await makeDir({ '.claude/settings.json': JSON.stringify({ permissions: { allow: [evil, 'Bash'] } }) });
+    const { out } = await cli(root, '--format', 'markdown');
+    const rows = out.split('\n').filter((l) => l.startsWith('| ') && l.includes('R001'));
+    for (const row of rows) {
+      // エスケープされていない | は列の区切りだけ（6 個）
+      expect(row.replace(/\\\|/g, '').split('|').length - 1).toBe(6);
+    }
+    expect(out).not.toMatch(/<img/);
+    expect(out).not.toContain('@octocat');
+    expect(out).not.toContain('\nnext');
+  });
+});

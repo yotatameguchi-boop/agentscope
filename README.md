@@ -46,13 +46,14 @@ agentscope scan --launch "claude -p --dangerously-skip-permissions"   # also ana
 agentscope scan --include-env      # also analyze environment variables of the current shell
 agentscope scan --fail-on high     # exit with code 1 if there is a HIGH finding (for CI)
 agentscope scan --format sarif > agentscope.sarif   # for GitHub code scanning
+agentscope scan --format markdown  # Markdown tables (for job summaries and comments)
 agentscope --help
 ```
 
 | Option | Description | Default |
 | --- | --- | --- |
 | `-a, --agent <claude\|cursor\|all>` | Agent to analyze | `all` |
-| `-f, --format <text\|json\|sarif>` | Output format (see [SARIF output](#sarif-output)) | `text` |
+| `-f, --format <text\|json\|sarif\|markdown>` | Output format (see [SARIF output](#sarif-output); `markdown` is for GitHub job summaries and comments) | `text` |
 | `--fail-on <high\|medium\|low\|info\|none>` | Exit with code `1` if there is a finding at or above this level. Suppressed findings are not counted | `none` |
 | `--ignore-file <path>` | Ignore file to use (see [Ignore file](#ignore-file)) | `.agentscope-ignore.json` if present |
 | `--no-ignore-file` | Do not use an ignore file | use it |
@@ -73,21 +74,55 @@ Exit codes:
 | `1` | There is a finding at or above the level given with `--fail-on` |
 | `2` | Error (an invalid option, a missing target directory, an unreadable or invalid ignore file, and so on) |
 
-### Using it in CI
+### Using it in CI (GitHub Action)
 
-Run it on every pull request and fail when there is a HIGH finding (GitHub Actions):
+This repository also works as a GitHub Action. Run it on every pull request and fail the job when there is a HIGH finding:
 
 ```yaml
-- run: npx agentscope scan --fail-on high
+name: AgentScope
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  agentscope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: yotatameguchi-boop/agentscope@main   # pin a tag (such as @v0.2.0) once released
+        with:
+          fail-on: high
 ```
 
-To show results in GitHub code scanning (the Security tab and annotations on the diff), write SARIF and upload it:
+The report appears as Markdown tables in the job summary. To also show results in GitHub code scanning (the Security tab and annotations on the diff), add `upload-sarif: true` and the permission:
 
 ```yaml
-- run: npx agentscope scan --format sarif > agentscope.sarif
-- uses: github/codeql-action/upload-sarif@v4
-  with:
-    sarif_file: agentscope.sarif
+permissions:
+  contents: read
+  security-events: write
+# ...
+      - uses: yotatameguchi-boop/agentscope@main
+        with:
+          fail-on: high
+          upload-sarif: true
+```
+
+| Input | Description | Default |
+| --- | --- | --- |
+| `path` | Directory to analyze | `.` |
+| `fail-on` | Fail when there is a finding at or above this level (`high` / `medium` / `low` / `info` / `none`) | `high` |
+| `agent` | Agent to analyze (`claude` / `cursor` / `all`) | `all` |
+| `lang` | Report language (`en` / `ja`) | `en` |
+| `ignore-file` | Ignore file to use | `.agentscope-ignore.json` if present |
+| `sarif-file` | Path to write a SARIF report to | none |
+| `upload-sarif` | Upload the SARIF report to code scanning (needs `security-events: write`) | `false` |
+| `summary` | Write a Markdown report to the job summary | `true` |
+
+Outputs: `high` / `medium` / `low` (the number of findings at each level) and `sarif-file`. The action builds AgentScope from this repository's source at run time (dependency install scripts are not run) and sets up Node.js 24 on runners older than Node.js 22.12.
+
+You can also call the built CLI directly. `--format markdown` prints Markdown for job summaries and comments:
+
+```yaml
+- run: node path/to/agentscope/dist/cli.js scan --fail-on high --format markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
 ### Ignore file
@@ -122,7 +157,7 @@ Findings you accept on purpose can be suppressed with `.agentscope-ignore.json` 
 An excerpt from analyzing `test/fixtures/risky-project` (dummy settings used by the tests):
 
 ```text
-AgentScope Security Report (v0.1.0)
+AgentScope Security Report (v0.2.0)
 Agents: Claude Code, Cursor
 Config files: 6  Permission rules: 29  MCP servers: 4  Launch commands: 0  Findings: HIGH 6 / MEDIUM 13 / LOW 0 / INFO 5
 
@@ -303,7 +338,7 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
 
 ```jsonc
 {
-  "tool": { "name": "agentscope", "version": "0.1.0" },
+  "tool": { "name": "agentscope", "version": "0.2.0" },
   "lang": "en",
   "target": "/path/to/project",
   "agents": ["claude-code", "cursor"],

@@ -28,3 +28,40 @@ jobs:
       - run: npm run build
       - name: CLI の動作確認（終了コード・パイプ切断）
         run: npm run e2e
+
+  # このリポジトリの GitHub Action（action.yml）を実際に動かして確認する
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: 検出があっても fail-on none なら成功する
+        id: lenient
+        uses: ./
+        with:
+          path: test/fixtures/risky-project
+          fail-on: none
+          sarif-file: agentscope.sarif
+      - name: 出力と SARIF を確認する
+        env:
+          HIGH: ${{ steps.lenient.outputs.high }}
+          SARIF: ${{ steps.lenient.outputs.sarif-file }}
+        run: |
+          test "$HIGH" -gt 0
+          node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(d.version!=="2.1.0"||!d.runs[0].results.length) process.exit(1)' "$SARIF"
+      - name: fail-on high なら失敗する
+        id: strict
+        continue-on-error: true
+        uses: ./
+        with:
+          path: test/fixtures/risky-project
+          fail-on: high
+          summary: 'false'
+      - name: 失敗したことを確認する
+        env:
+          OUTCOME: ${{ steps.strict.outcome }}
+        run: test "$OUTCOME" = failure
+      - name: 問題のない設定なら成功する
+        uses: ./
+        with:
+          path: test/fixtures/clean-project
+          fail-on: low

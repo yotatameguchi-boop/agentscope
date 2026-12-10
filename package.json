@@ -1,8 +1,17 @@
 {
   "name": "agentscope",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Statically analyzes the permission settings of AI agents (Claude Code / Cursor) and surfaces security risks",
   "license": "Apache-2.0",
+  "author": "yotatameguchi-boop",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yotatameguchi-boop/agentscope.git"
+  },
+  "homepage": "https://github.com/yotatameguchi-boop/agentscope#readme",
+  "bugs": {
+    "url": "https://github.com/yotatameguchi-boop/agentscope/issues"
+  },
   "type": "module",
   "bin": {
     "agentscope": "dist/cli.js"
@@ -13,6 +22,7 @@
     "dist",
     "README.md",
     "README.ja.md",
+    "CHANGELOG.md",
     "docs",
     "LICENSE"
   ],
@@ -26,7 +36,8 @@
     "prepare": "npm run build",
     "e2e": "node scripts/e2e.mjs",
     "eval:protect": "vitest run test/bench/run.test.ts",
-    "eval:protect-real": "npm run build && node scripts/eval-real.mjs"
+    "eval:protect-real": "npm run build && node scripts/eval-real.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run e2e"
   },
   "keywords": [
     "security",
@@ -35,7 +46,9 @@
     "cursor",
     "mcp",
     "permissions",
-    "audit"
+    "audit",
+    "sarif",
+    "github-action"
   ],
   "dependencies": {
     "commander": "^15.0.0",

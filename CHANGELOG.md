@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.2.0 (2026-12-10)
+
+### Added
+
+- `--fail-on <high|medium|low|info|none>`: exit with code `1` when there is a finding at or above the level (for CI)
+- `--format sarif`: SARIF 2.1.0 output for GitHub code scanning, with line numbers and fingerprints
+- `--format markdown`: Markdown tables for GitHub job summaries and comments
+- Ignore file (`.agentscope-ignore.json`, `--ignore-file`, `--no-ignore-file`). Suppressed findings are still listed with their reasons
+- Line numbers on findings in JSON(C) config files
+- GitHub Action (`action.yml`)
+
+### Changed (official documentation re-checked on 2026-12-10)
+
+- Claude Code: `defaultMode: "manual"` is treated as `default`; `permissions.blockWritesOutsideWorkingDirectories` and `permissions.denyInsteadOfPrompting` are recognized; scope restrictions for `denyInsteadOfPrompting`, `sandbox.excludedCommands`, and managed-only keys; new auto-executed keys (`gcpAuthRefresh`, `customHeadersHelper`, `processWrapper`, `policyHelper`, `sshHostCommands`); new tools (`Cd`, `Monitor`, `EndConversation`); many settings unrelated to permissions are no longer listed as unparsed
+- Claude Code environment variables: `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`, `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT`, `CLAUDE_ENV_FILE`, `CLAUDE_CODE_SHELL_PREFIX`, new provider base URLs, `MCP_CLIENT_SECRET`, and others
+- Cursor: the documentation URLs now redirect to docs.grok.com (Grok Build). `permissions.json` and `mcp.json` are still documented; `cli.json` / `cli-config.json` could not be found, so I002 now says they are analyzed per the October 2026 specification
+- Cursor `mcp.json`: paths starting with predefined variables such as `${workspaceFolder}` are not treated as credentials
+
+### Breaking
+
+- The JSON output has new fields: `suppressed`, `ignoreFile`, `summary.suppressed`, and `findings[].line`
+- A `.agentscope-ignore.json` in the target directory is now read by default (use `--no-ignore-file` to disable)
+
+## 0.1.0 (2026-10-13)
+
+- First release: static analysis of Claude Code and Cursor permission settings, MCP servers, launch options, environment variables, and organization-managed settings (R001–R008, I001–I004)

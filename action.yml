@@ -1,0 +1,135 @@
+name: AgentScope
+description: Statically analyze AI agent (Claude Code / Cursor) permission settings and report security risks. Read-only; nothing is executed or sent.
+author: yotatameguchi-boop
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Directory to analyze, relative to the workspace
+    default: '.'
+  fail-on:
+    description: Fail the step when there is a finding at or above this level (high / medium / low / info / none)
+    default: high
+  agent:
+    description: Agent to analyze (claude / cursor / all)
+    default: all
+  lang:
+    description: Report language (en / ja)
+    default: en
+  ignore-file:
+    description: Ignore file to use. Empty means .agentscope-ignore.json in the target directory, if present
+    default: ''
+  sarif-file:
+    description: Also write a SARIF report to this path. Empty means no SARIF file
+    default: ''
+  upload-sarif:
+    description: Upload the SARIF report to GitHub code scanning (needs the security-events write permission)
+    default: 'false'
+  summary:
+    description: Write a Markdown report to the job summary
+    default: 'true'
+
+outputs:
+  high:
+    description: Number of HIGH findings
+    value: ${{ steps.scan.outputs.high }}
+  medium:
+    description: Number of MEDIUM findings
+    value: ${{ steps.scan.outputs.medium }}
+  low:
+    description: Number of LOW findings
+    value: ${{ steps.scan.outputs.low }}
+  sarif-file:
+    description: Path of the SARIF report, if one was written
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check Node.js version
+      id: node
+      shell: bash
+      run: |
+        # AgentScope needs Node.js 22.12 or later
+        if node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=12)?0:1)' 2>/dev/null; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ok=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up Node.js
+      if: steps.node.outputs.ok != 'true'
+      uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+
+    - name: Build AgentScope
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        # Dependencies are installed without running install scripts
+        npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+        npm run build --silent
+
+    - name: Analyze
+      id: scan
+      shell: bash
+      env:
+        AS_CLI: ${{ github.action_path }}/dist/cli.js
+        AS_PATH: ${{ inputs.path }}
+        AS_FAIL_ON: ${{ inputs.fail-on }}
+        AS_AGENT: ${{ inputs.agent }}
+        AS_LANG: ${{ inputs.lang }}
+        AS_IGNORE: ${{ inputs.ignore-file }}
+        AS_SARIF: ${{ inputs.sarif-file }}
+        AS_UPLOAD: ${{ inputs.upload-sarif }}
+        AS_SUMMARY: ${{ inputs.summary }}
+      run: |
+        set -uo pipefail
+        args=(scan "$AS_PATH" --agent "$AS_AGENT" --lang "$AS_LANG" --no-color)
+        if [ -n "$AS_IGNORE" ]; then args+=(--ignore-file "$AS_IGNORE"); fi
+
+        json="$RUNNER_TEMP/agentscope.json"
+        node "$AS_CLI" "${args[@]}" --format json > "$json" || exit 2
+        node -e '
+          const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+          const f = r.summary.findings;
+          require("fs").appendFileSync(process.env.GITHUB_OUTPUT, `high=${f.HIGH}\nmedium=${f.MEDIUM}\nlow=${f.LOW}\n`);
+        ' "$json"
+
+        if [ "$AS_SUMMARY" = "true" ]; then
+          node "$AS_CLI" "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY" || exit 2
+        fi
+
+        sarif="$AS_SARIF"
+        if [ -z "$sarif" ] && [ "$AS_UPLOAD" = "true" ]; then sarif="$RUNNER_TEMP/agentscope.sarif"; fi
+        if [ -n "$sarif" ]; then
+          node "$AS_CLI" "${args[@]}" --format sarif > "$sarif" || exit 2
+          echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
+        fi
+
+        # The text report goes to the log; --fail-on decides the exit code (1 = findings at or above the level, 2 = error)
+        node "$AS_CLI" "${args[@]}" --fail-on "$AS_FAIL_ON"
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # Do not fail yet when uploading SARIF, so the upload still runs
+        if [ "$AS_UPLOAD" = "true" ] && [ "$code" = "1" ]; then exit 0; fi
+        exit $code
+
+    - name: Upload SARIF
+      if: inputs.upload-sarif == 'true' && steps.scan.outputs.sarif-file != ''
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.scan.outputs.sarif-file }}
+        category: agentscope
+
+    - name: Fail on findings
+      if: inputs.upload-sarif == 'true' && steps.scan.outputs.exit-code == '1'
+      shell: bash
+      env:
+        AS_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        echo "AgentScope found issues at or above the '$AS_FAIL_ON' level."
+        exit 1

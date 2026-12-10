@@ -45,13 +45,14 @@ agentscope scan --launch "claude -p --dangerously-skip-permissions"   # 起動�
 agentscope scan --include-env      # 実行中のシェルの環境変数も分析
 agentscope scan --fail-on high     # HIGH があれば終了コード 1（CI 向け）
 agentscope scan --format sarif > agentscope.sarif   # GitHub の Code scanning 向け
+agentscope scan --format markdown  # Markdown の表で出力（ジョブの概要・コメント向け）
 agentscope --help
 ```
 
 | オプション | 説明 | 既定値 |
 | --- | --- | --- |
 | `-a, --agent <claude\|cursor\|all>` | 対象エージェント | `all` |
-| `-f, --format <text\|json\|sarif>` | 出力形式（[SARIF 出力](#sarif-出力)を参照） | `text` |
+| `-f, --format <text\|json\|sarif\|markdown>` | 出力形式（[SARIF 出力](#sarif-出力)を参照。`markdown` は GitHub のジョブの概要やコメント向け） | `text` |
 | `--fail-on <high\|medium\|low\|info\|none>` | 指定した重要度以上の検出があれば終了コード `1` で終える。除外した検出は数えない | `none` |
 | `--ignore-file <path>` | 除外リストのファイル（[除外リスト](#除外リスト)を参照） | `.agentscope-ignore.json` があれば使う |
 | `--no-ignore-file` | 除外リストを使わない | 使う |
@@ -72,21 +73,55 @@ agentscope --help
 | `1` | `--fail-on` で指定した重要度以上の検出があった |
 | `2` | エラー（不正なオプション、対象ディレクトリが見つからない、除外リストが読めない・形式が正しくない など） |
 
-### CI で使う
+### CI で使う（GitHub Action）
 
-プルリクエストごとに実行し、HIGH の検出があれば失敗させる例です（GitHub Actions）。
+このリポジトリは GitHub Action としても使えます。プルリクエストごとに実行し、HIGH の検出があればジョブを失敗させる例です。
 
 ```yaml
-- run: npx agentscope scan --fail-on high
+name: AgentScope
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  agentscope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: yotatameguchi-boop/agentscope@main   # 公開後はタグ（@v0.2.0 など）を指定してください
+        with:
+          fail-on: high
 ```
 
-結果を GitHub の Code scanning（セキュリティタブ・差分への注釈）に表示する場合は、SARIF で出力してアップロードします。
+結果はジョブの概要（Summary）に Markdown の表で表示されます。GitHub の Code scanning（セキュリティタブ・差分への注釈）にも出す場合は、`upload-sarif: true` と権限を追加します。
 
 ```yaml
-- run: npx agentscope scan --format sarif > agentscope.sarif
-- uses: github/codeql-action/upload-sarif@v4
-  with:
-    sarif_file: agentscope.sarif
+permissions:
+  contents: read
+  security-events: write
+# ...
+      - uses: yotatameguchi-boop/agentscope@main
+        with:
+          fail-on: high
+          upload-sarif: true
+```
+
+| 入力 | 説明 | 既定値 |
+| --- | --- | --- |
+| `path` | 分析するディレクトリ | `.` |
+| `fail-on` | この重要度以上の検出があれば失敗させる（`high` / `medium` / `low` / `info` / `none`） | `high` |
+| `agent` | 対象エージェント（`claude` / `cursor` / `all`） | `all` |
+| `lang` | レポートの言語（`en` / `ja`） | `en` |
+| `ignore-file` | 除外リストのファイル | `.agentscope-ignore.json` があれば使う |
+| `sarif-file` | SARIF を書き出すパス | 書き出さない |
+| `upload-sarif` | SARIF を Code scanning にアップロードする（`security-events: write` が必要） | `false` |
+| `summary` | ジョブの概要に Markdown のレポートを書く | `true` |
+
+出力（`outputs`）として `high` / `medium` / `low`（各重要度の件数）と `sarif-file` を返します。Action は実行時にこのリポジトリのソースからビルドし（依存パッケージのインストールスクリプトは実行しません）、Node.js 22.12 未満のランナーでは Node.js 24 を用意します。
+
+Action を使わずに、ビルドした CLI を直接呼ぶこともできます。`--format markdown` はジョブの概要やコメント向けの Markdown を出力します。
+
+```yaml
+- run: node path/to/agentscope/dist/cli.js scan --fail-on high --format markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
 ### 除外リスト
@@ -121,7 +156,7 @@ agentscope --help
 `test/fixtures/risky-project`（テスト用のダミー設定）を分析した結果の抜粋です。
 
 ```text
-AgentScope Security Report (v0.1.0)
+AgentScope Security Report (v0.2.0)
 対象エージェント: Claude Code, Cursor
 設定ファイル: 6  権限ルール: 29  MCPサーバー: 4  起動コマンド: 0  検出: HIGH 6 / MEDIUM 13 / LOW 0 / INFO 5
 
@@ -302,7 +337,7 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
 
 ```jsonc
 {
-  "tool": { "name": "agentscope", "version": "0.1.0" },
+  "tool": { "name": "agentscope", "version": "0.2.0" },
   "lang": "ja",
   "target": "/path/to/project",
   "agents": ["claude-code", "cursor"],
