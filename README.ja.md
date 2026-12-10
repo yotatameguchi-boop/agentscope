@@ -237,9 +237,9 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
 - 優先順位は確実に言える場合だけ解決します（[優先順位と有効性](#優先順位と有効性)を参照）。ルールの部分的な重なりや、起動時のオプションは考慮しません
 - 検出がないことは安全を意味しません。不明な設定や解析できなかった項目は「解析できなかった項目」に表示します
 - 認証情報の検出はパターンとキー名による推定のため、見逃しや誤検知がありえます
-- 仕様は各エージェントの公式ドキュメント（2026年10月時点）に基づきます
-  - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions)
-  - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp)
+- 仕様は各エージェントの公式ドキュメントに基づきます（最終確認: 2026年12月10日）
+  - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions) / [Environment variables](https://code.claude.com/docs/en/env-vars) / [CLI reference](https://code.claude.com/docs/en/cli-reference)
+  - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp)。2026年12月時点でこれらの URL は docs.grok.com（Grok Build）に転送されます。`permissions.json` と `mcp.json` の記載は転送先にもありますが、Cursor CLI の `cli.json` / `cli-config.json` は記載を確認できなかったため、2026年10月時点の仕様のまま解析しています（I002 で表示します）
 
 ## JSON 出力
 

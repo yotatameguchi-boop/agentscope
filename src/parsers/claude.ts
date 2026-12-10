@@ -33,7 +33,11 @@ const FILE_READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
 const FILE_WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell']);
 const NETWORK_TOOLS = new Set(['WebFetch', 'WebSearch']);
-const OTHER_TOOLS = new Set(['Agent', 'Task', 'Skill', 'TodoWrite', 'AskUserQuestion', 'NotebookRead', 'ExitPlanMode', 'SlashCommand', 'BashOutput', 'KillShell']);
+const OTHER_TOOLS = new Set([
+  'Agent', 'Task', 'Skill', 'TodoWrite', 'AskUserQuestion', 'NotebookRead', 'ExitPlanMode', 'SlashCommand', 'BashOutput', 'KillShell',
+  // 2026-12 の permissions ドキュメントで追加を確認（Cd は /cd の許可、Monitor はサンドボックス内のみ）
+  'Cd', 'Monitor', 'EndConversation',
+]);
 
 export function categorizeClaudeTool(tool: string): RuleCategory {
   if (tool.startsWith('mcp__')) return 'mcp';
@@ -130,6 +134,19 @@ const IGNORED_SETTINGS_KEYS = new Set([
   'alwaysThinkingEnabled', 'autoUpdatesChannel', 'companyAnnouncements', 'respectGitignore', 'effortLevel',
   'autoMemoryEnabled', 'verbose', 'preferredNotifChannel', 'feedbackSurveyRate', 'showTurnDuration', 'terminalProgressBarEnabled',
   'promptSuggestionEnabled', 'prefersReducedMotion', 'editorMode', 'viewMode', 'fastMode', 'plansDirectory', 'autoCompactEnabled',
+  // 2026-12 の settings reference で確認した、権限・実行・通信に関わらないキー
+  'advisorModel', 'enforceAvailableModels', 'fallbackModel', 'fastModePerSessionOptIn', 'maxEffortLevel', 'modelOverrides', 'modelSettings',
+  'promptCacheTtl', 'showThinkingSummaries', 'subagentPromptCacheTtl', 'switchModelsOnFlag', 'ultracode', 'autoCompactWindow',
+  'autoMemoryDirectory', 'bashOutputMaxChars', 'claudeMdExcludes', 'fileCheckpointingEnabled', 'idleCompaction', 'includeGitInstructions',
+  'prUrlTemplate', 'attributionProject', 'autoScrollEnabled', 'defaultShell', 'emojiCompletionEnabled', 'keybindingFlavor', 'maxProseWidth',
+  'respondToBashCommands', 'showClearContextOnPlanAccept', 'syntaxHighlightingDisabled', 'terminalTitleFromRename', 'timeFormat', 'timeZone',
+  'tui', 'voice', 'voiceEnabled', 'wheelScrollAccelerationEnabled', 'agentPushNotifEnabled', 'inputNeededNotifEnabled', 'awaySummaryEnabled',
+  'disableDeepLinkRegistration', 'disableArtifact', 'enableArtifact', 'disableRemoteControl', 'remoteControlAtStartup', 'remote', 'agent',
+  'crossSessionInbound', 'disableAgentView', 'isolatePeerMachines', 'teammateMode', 'minimumVersion', 'skillListingBudgetFraction',
+  'skillListingMaxDescChars', 'skillOverrides', 'disableBundledSkills', 'disableSkillShellExecution', 'disableWorkflows', 'enableWorkflows',
+  'workflowKeywordTriggerEnabled', 'workflowSizeGuideline', 'taskOutputMaxChars', 'askUserQuestionTimeout', 'autoContinueAtUsageLimit',
+  'axScreenReader', 'bashEditDiffEnabled', 'desktopSessionCleanupPeriodDays', 'dialogExpiry', 'feedbackDrafts', 'footerLinksRegexes',
+  'modelPicker', 'spellcheck', 'vimInsertModeRemaps', 'syncClaudeAiPlugins', 'syncClaudeAiSkills', 'useAutoModeDuringPlan',
 ]);
 
 /** 実行やネットワークに関わるが、v0.1 では中身を解析しないキー */
@@ -143,6 +160,21 @@ const UNANALYZED_SECURITY_KEYS: Record<string, Text> = {
   awsCredentialExport: tx('認証情報出力コマンドは v0.1 では解析しません', 'The credential export command is not analyzed in v0.1'),
   otelHeadersHelper: tx('ヘッダー生成コマンドは v0.1 では解析しません', 'The header helper command is not analyzed in v0.1'),
   allowedHttpHookUrls: tx('フックの通信先設定は v0.1 では解析しません', 'Hook URL settings are not analyzed in v0.1'),
+  httpHookAllowedEnvVars: tx('フックに渡す環境変数の設定は v0.1 では解析しません', 'Environment variables passed to hooks are not analyzed in v0.1'),
+  gcpAuthRefresh: tx('認証更新コマンドは v0.1 では解析しません', 'The auth refresh command is not analyzed in v0.1'),
+  customHeadersHelper: tx('ヘッダー生成コマンドは v0.1 では解析しません', 'The header helper command is not analyzed in v0.1'),
+  processWrapper: tx('起動を包むコマンドは v0.1 では解析しません', 'The process wrapper command is not analyzed in v0.1'),
+  policyHelper: tx('管理設定を生成するコマンドは実行・解析しません（その出力が唯一の管理設定になります）', 'The policy helper is neither run nor analyzed (its output becomes the only managed settings)'),
+  sshConfigs: tx('SSH 接続先の設定は v0.1 では解析しません', 'SSH connection settings are not analyzed in v0.1'),
+  sshHostCommands: tx('SSH 接続時のコマンドは v0.1 では解析しません', 'SSH host commands are not analyzed in v0.1'),
+  skipWebFetchPreflight: tx('WebFetch の事前確認を省く設定は v0.1 では判定しません', 'Skipping the WebFetch preflight check is not assessed in v0.1'),
+  allowManagedHooksOnly: tx('管理設定によるフックの制限は v0.1 では照合しません', 'Managed-only hook restrictions are not matched in v0.1'),
+  allowManagedMcpServersOnly: tx('管理設定による MCP サーバーの制限は v0.1 では照合しません', 'Managed-only MCP server restrictions are not matched in v0.1'),
+  managedMcpServers: tx('管理設定で配布する MCP サーバーは v0.1 では解析しません', 'MCP servers deployed through managed settings are not analyzed in v0.1'),
+  strictKnownMarketplaces: tx('プラグインのマーケットプレイス制限は v0.1 では照合しません', 'Plugin marketplace restrictions are not matched in v0.1'),
+  blockedMarketplaces: tx('プラグインのマーケットプレイス制限は v0.1 では照合しません', 'Plugin marketplace restrictions are not matched in v0.1'),
+  autoMode: tx('auto モードの分類器の設定は v0.1 では解析しません', 'Auto mode classifier settings are not analyzed in v0.1'),
+  worktree: tx('worktree の設定は v0.1 では解析しません', 'Worktree settings are not analyzed in v0.1'),
   mcpServers: tx(
     'settings.json 内の mcpServers は Claude Code の MCP 設定の場所ではないため解析しません（.mcp.json または ~/.claude.json を使います）',
     'mcpServers in settings.json is not where Claude Code reads MCP config, so it is not analyzed (.mcp.json or ~/.claude.json is used)',
@@ -150,7 +182,10 @@ const UNANALYZED_SECURITY_KEYS: Record<string, Text> = {
 };
 
 /** Claude Code が自動で実行するコマンドを指定するキー（I003 の材料。コマンドの中身は表示しない） */
-export const AUTO_EXEC_KEYS = new Set(['hooks', 'statusLine', 'fileSuggestion', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper', 'apiKeyHelper']);
+export const AUTO_EXEC_KEYS = new Set([
+  'hooks', 'statusLine', 'fileSuggestion', 'awsAuthRefresh', 'awsCredentialExport', 'otelHeadersHelper', 'apiKeyHelper',
+  'gcpAuthRefresh', 'customHeadersHelper', 'processWrapper', 'policyHelper', 'sshHostCommands',
+]);
 
 /** フックに登録されたコマンドの数を数える。{ Event: [{ matcher, hooks: [{ type, command }] }] } */
 function countHookCommands(v: unknown): number {
@@ -173,7 +208,7 @@ function describeAutoExec(key: string, value: unknown): Text {
 
 const KNOWN_PERMISSION_KEYS = new Set([
   'allow', 'deny', 'ask', 'defaultMode', 'disableBypassPermissionsMode', 'disableAutoMode', 'additionalDirectories',
-  'blockReadsOutsideWorkingDirectories',
+  'blockReadsOutsideWorkingDirectories', 'blockWritesOutsideWorkingDirectories', 'denyInsteadOfPrompting',
 ]);
 
 /** 置ける場所が限られているキー。それ以外の場所に書いても効かない（settings reference の Scope 欄） */
@@ -181,6 +216,16 @@ const SCOPE_RESTRICTED_KEYS: Record<string, ConfigScope[]> = {
   skipDangerousModePermissionPrompt: ['user', 'project-local', 'managed'],
   skipAutoPermissionPrompt: ['user', 'managed'],
   'sandbox.filesystem.disabled': ['user', 'managed'],
+  // 2026-12 の settings reference で確認
+  'permissions.denyInsteadOfPrompting': ['user', 'managed', 'cli'],
+  'sandbox.excludedCommands': ['user', 'managed', 'cli'],
+  customHeadersHelper: ['user', 'managed'],
+  processWrapper: ['user', 'managed'],
+  sshHostCommands: ['user', 'managed'],
+  policyHelper: ['managed'],
+  allowManagedPermissionRulesOnly: ['managed'],
+  allowManagedHooksOnly: ['managed'],
+  allowManagedMcpServersOnly: ['managed'],
 };
 
 function pushSetting(ctx: ParseContext, out: ParsedConfig, key: string, value: string | Text, pointer: string) {
@@ -243,6 +288,11 @@ export function parseClaudeSettings(ctx: ParseContext, json: unknown): ClaudePar
       case 'disableAllHooks':
         pushSetting(ctx, out, key, describeScalar(value), ptr);
         break;
+      case 'allowManagedHooksOnly':
+      case 'allowManagedMcpServersOnly':
+        pushSetting(ctx, out, key, describeScalar(value), ptr);
+        out.unparsed.push(unparsed(ctx, ptr, UNANALYZED_SECURITY_KEYS[key]!));
+        break;
       case 'apiKeyHelper':
         // コマンド文字列は表示しない（引数に秘密情報が含まれうる）
         pushSetting(ctx, out, key, tx('設定あり（コマンドは表示しません）', 'set (command not shown)'), ptr);
@@ -282,8 +332,12 @@ function parsePermissionsBlock(ctx: ParseContext, value: unknown, out: ClaudePar
   parseRuleList(ctx, value.ask, 'permissions.ask', 'ask', out);
   parseRuleList(ctx, value.deny, 'permissions.deny', 'deny', out);
 
-  for (const key of ['defaultMode', 'disableBypassPermissionsMode', 'disableAutoMode', 'blockReadsOutsideWorkingDirectories'] as const) {
-    if (value[key] !== undefined) pushSetting(ctx, out, `permissions.${key}`, describeScalar(value[key]), `permissions.${key}`);
+  const keys = ['defaultMode', 'disableBypassPermissionsMode', 'disableAutoMode', 'blockReadsOutsideWorkingDirectories', 'blockWritesOutsideWorkingDirectories', 'denyInsteadOfPrompting'] as const;
+  for (const key of keys) {
+    if (value[key] === undefined) continue;
+    // "manual" は "default" の別名（Claude Code v2.1.200 以降）
+    const v = key === 'defaultMode' && value[key] === 'manual' ? 'default' : describeScalar(value[key]);
+    pushSetting(ctx, out, `permissions.${key}`, v, `permissions.${key}`);
   }
   for (const d of stringArray(ctx, value.additionalDirectories, 'permissions.additionalDirectories', out)) {
     pushSetting(ctx, out, 'permissions.additionalDirectories', d.value, d.pointer);

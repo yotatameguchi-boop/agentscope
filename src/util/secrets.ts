@@ -95,6 +95,8 @@ export function isReferenceOrPlaceholder(value: string): boolean {
   if (ref) return ref.fallback === undefined || isReferenceOrPlaceholder(ref.fallback);
   if (v.length < 8) return true; // 短すぎる値（"true", "1" など）は対象外
   if (/^\$\{(?:env|input):[^}]+\}$/.test(v)) return true; // Cursor/VS Code の ${env:VAR}, ${input:id}
+  // Cursor の mcp.json で使える定義済みの変数から始まるパス（${workspaceFolder}/.env など）
+  if (/^\$\{(?:userHome|workspaceFolder|workspaceFolderBasename|pathSeparator|\/)\}[\w./\\${}:-]*$/.test(v)) return true;
   if (/^\$\{\{[^{}]*\}\}$/.test(v)) return true; // GitHub Actions の ${{ secrets.X }}
   if (/^Bearer\s+\$\{?[A-Za-z_][\w:]*\}?$/i.test(v)) return true;
   if (/^<[^>]*>?$/.test(v) || /^\{\{.*\}\}$/.test(v)) return true; // <YOUR_TOKEN>、{{ テンプレート }}

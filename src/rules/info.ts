@@ -55,13 +55,21 @@ export const i002: SecurityRule = {
   check(ctx) {
     const cursorFiles = ctx.files.filter((f) => f.agent === 'cursor' && f.status === 'parsed');
     if (cursorFiles.length === 0) return [];
+    const base = tx(
+      'Cursor の Run Mode（自動実行の可否）、IDE の設定画面で登録した許可リスト、チーム管理者の設定は設定ファイルの外にあるため、確認していません。チーム管理者の設定は permissions.json より優先されます。',
+      "Cursor's Run Mode (whether actions auto-run), allowlists registered in the IDE settings, and team admin settings live outside config files, so they were not checked. Team admin settings take precedence over permissions.json.",
+    );
+    // 2026-12 時点で cursor.com のドキュメントは別サイトに転送され、CLI の cli.json / cli-config.json の記載が見つからない
+    const legacy = ctx.files.some((f) => f.kind === 'cursor-cli' && f.status === 'parsed')
+      ? tx(
+          'また、Cursor CLI の cli.json / cli-config.json は 2026年12月時点の公式ドキュメントで記載を確認できず、2026年10月時点の仕様で解析しています。',
+          ' Also, cli.json / cli-config.json of the Cursor CLI could not be found in the official documentation as of December 2026, so they are analyzed per the October 2026 specification.',
+        )
+      : tx('', '');
     return [finding(cursorRule, {
       level: 'INFO',
       agent: 'cursor',
-      reason: tx(
-        'Cursor の Run Mode（自動実行の可否）、IDE の設定画面で登録した許可リスト、チーム管理者の設定は設定ファイルの外にあるため、確認していません。',
-        "Cursor's Run Mode (whether actions auto-run), allowlists registered in the IDE settings, and team admin settings live outside config files, so they were not checked.",
-      ),
+      reason: tx(base.ja + legacy.ja, base.en + legacy.en),
       file: cursorFiles[0]!.displayPath,
       pointer: '(file)',
       recommendation: tx(

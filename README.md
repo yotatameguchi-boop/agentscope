@@ -238,9 +238,9 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
 - Precedence is resolved only for certain cases (see [Precedence and effectiveness](#precedence-and-effectiveness)). Partial overlaps between rules, and command-line flags, are not taken into account
 - No findings does not mean the setup is safe. Unknown settings and items that could not be analyzed are listed under "Items not analyzed"
 - Credential detection is based on patterns and key names, so it can miss things and report false positives
-- The rules follow each agent's official documentation as of October 2026:
-  - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions)
-  - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp)
+- The rules follow each agent's official documentation (last checked December 10, 2026):
+  - Claude Code: [Settings](https://code.claude.com/docs/en/settings) / [Permissions](https://code.claude.com/docs/en/permissions) / [Environment variables](https://code.claude.com/docs/en/env-vars) / [CLI reference](https://code.claude.com/docs/en/cli-reference)
+  - Cursor: [permissions.json Reference](https://cursor.com/docs/reference/permissions) / [MCP](https://cursor.com/docs/context/mcp). As of December 2026 these URLs redirect to docs.grok.com (Grok Build). `permissions.json` and `mcp.json` are still documented there, but `cli.json` / `cli-config.json` of the Cursor CLI could not be found, so they are still analyzed per the October 2026 specification (reported by I002)
 
 ## JSON output
 

@@ -85,10 +85,11 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
   ANTHROPIC_FOUNDRY_AUTH_TOKEN: credential(),
   ANTHROPIC_AWS_API_KEY: credential(),
   AWS_BEARER_TOKEN_BEDROCK: credential(),
-  CLAUDE_CODE_OAUTH_TOKEN: credential(),
+  CLAUDE_CODE_OAUTH_TOKEN: { ...credential(), ignoredInProjectEnv: true },
   CLAUDE_CODE_OAUTH_REFRESH_TOKEN: credential(),
   CLAUDE_CODE_CLIENT_KEY_PASSPHRASE: credential(),
   ANTHROPIC_CUSTOM_HEADERS: credential(),
+  MCP_CLIENT_SECRET: credential(),
   CURSOR_API_KEY: credential('cursor'),
 
   // API の接続先
@@ -97,6 +98,8 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
   ANTHROPIC_VERTEX_BASE_URL: baseUrl('ANTHROPIC_VERTEX_BASE_URL'),
   ANTHROPIC_FOUNDRY_BASE_URL: baseUrl('ANTHROPIC_FOUNDRY_BASE_URL'),
   ANTHROPIC_AWS_BASE_URL: baseUrl('ANTHROPIC_AWS_BASE_URL'),
+  ANTHROPIC_BEDROCK_MANTLE_BASE_URL: baseUrl('ANTHROPIC_BEDROCK_MANTLE_BASE_URL'),
+  ANTHROPIC_GOOGLE_CLOUD_BASE_URL: baseUrl('ANTHROPIC_GOOGLE_CLOUD_BASE_URL'),
 
   // 安全チェックを止める変数（設定ファイルの env では無視される）
   CLAUDE_CODE_DISABLE_INLINE_SHELL_RM_PROMPT: safetyCheckOff(
@@ -113,6 +116,17 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
     'CLAUDE_CODE_DISABLE_POWERSHELL_CMD_RM_DENY',
     'PowerShell でドライブのルートやホームを rd / del で削除することを拒否するチェックが無効になっています',
     'The PowerShell check that denies rd / del on system paths such as a drive root or home is turned off',
+  ),
+  CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT: safetyCheckOff(
+    'CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT',
+    'マウントされたドライブ上での削除の確認が無効になっています',
+    'The removal prompt for paths on mounted drives is turned off',
+  ),
+  CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS: safetyCheckOff(
+    'CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS',
+    'bypassPermissions モードで、危険な rm コマンドも確認なしで実行されます',
+    'In bypassPermissions mode, even dangerous rm commands run without a prompt',
+    'HIGH',
   ),
   CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT: safetyCheckOff(
     'CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT',
@@ -164,6 +178,27 @@ export const ENV_CATALOG: Record<string, EnvSpec> = {
           }
         : undefined,
   },
+  CLAUDE_ENV_FILE: {
+    agent: 'claude-code',
+    display: 'path',
+    risk: (v) => ({
+      level: 'INFO',
+      reason: tx(`Bash コマンドを実行するたびに、先に ${v} のスクリプトが実行されます（中身は解析しません）。`, `The script ${v} runs before every Bash command (its contents are not analyzed).`),
+      recommendation: tx('スクリプトの内容と、誰が変更できる場所かを確認してください。', 'Review the script and who can change it.'),
+    }),
+  },
+  CLAUDE_CODE_SHELL_PREFIX: {
+    agent: 'claude-code',
+    display: 'flag',
+    risk: () => ({
+      level: 'INFO',
+      reason: tx('Bash・フック・stdio の MCP サーバーのコマンドは、すべて CLAUDE_CODE_SHELL_PREFIX のコマンドを経由して実行されます（中身は解析しません）。', 'Bash, hook, and stdio MCP server commands all run through the CLAUDE_CODE_SHELL_PREFIX command (not analyzed).'),
+      recommendation: tx('包むコマンドが信頼できるか確認してください。', 'Make sure the wrapper command is trusted.'),
+    }),
+  },
+  CLAUDE_CODE_CERT_STORE: { agent: 'claude-code', display: 'flag' },
+  CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: { agent: 'claude-code', display: 'flag' },
+  CLAUDE_CODE_TMPDIR: { agent: 'claude-code', display: 'path', ignoredInProjectEnv: true },
   HTTPS_PROXY: { agent: 'claude-code', display: 'url' },
   HTTP_PROXY: { agent: 'claude-code', display: 'url' },
 
