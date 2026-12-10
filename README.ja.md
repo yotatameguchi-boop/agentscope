@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: yotatameguchi-boop/agentscope@main   # タグ（@v0.2.0 など）を指定することもできます
+      - uses: yotatameguchi-boop/agentscope@main   # タグ（@v0.3.0 など）を指定することもできます
         with:
           fail-on: high
 ```
@@ -165,7 +165,7 @@ Action を使わずに、ビルドした CLI を直接呼ぶこともできま�
 `test/fixtures/risky-project`（テスト用のダミー設定）を分析した結果の抜粋です。
 
 ```text
-AgentScope Security Report (v0.2.0)
+AgentScope Security Report (v0.3.0)
 対象エージェント: Claude Code, Cursor
 設定ファイル: 6  権限ルール: 29  MCPサーバー: 4  起動コマンド: 0  検出: HIGH 6 / MEDIUM 13 / LOW 0 / INFO 5
 
@@ -367,7 +367,7 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
 
 ```jsonc
 {
-  "tool": { "name": "agentscope", "version": "0.2.0" },
+  "tool": { "name": "agentscope", "version": "0.3.0" },
   "lang": "ja",
   "target": "/path/to/project",
   "agents": ["claude-code", "cursor"],

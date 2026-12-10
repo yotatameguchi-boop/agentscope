@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: yotatameguchi-boop/agentscope@main   # or pin a tag such as @v0.2.0
+      - uses: yotatameguchi-boop/agentscope@main   # or pin a tag such as @v0.3.0
         with:
           fail-on: high
 ```
@@ -166,7 +166,7 @@ Findings you accept on purpose can be suppressed with `.agentscope-ignore.json` 
 An excerpt from analyzing `test/fixtures/risky-project` (dummy settings used by the tests):
 
 ```text
-AgentScope Security Report (v0.2.0)
+AgentScope Security Report (v0.3.0)
 Agents: Claude Code, Cursor
 Config files: 6  Permission rules: 29  MCP servers: 4  Launch commands: 0  Findings: HIGH 6 / MEDIUM 13 / LOW 0 / INFO 5
 
@@ -368,7 +368,7 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
 
 ```jsonc
 {
-  "tool": { "name": "agentscope", "version": "0.2.0" },
+  "tool": { "name": "agentscope", "version": "0.3.0" },
   "lang": "en",
   "target": "/path/to/project",
   "agents": ["claude-code", "cursor"],
