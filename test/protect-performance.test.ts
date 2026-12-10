@@ -50,10 +50,17 @@ describe('総当たり（部品 2 つの組み合わせ）', () => {
           classifySecret('api_token', input);
           return performance.now() - t;
         };
-        const t1 = run(n);
-        const t2 = run(n * 4);
         // 線形なら約 4 倍、2 乗なら約 16 倍。ゆらぎを見込んで 10 倍かつ 100ms 超を問題とする
-        if (t2 > 100 && t2 / Math.max(t1, 1) > 10) slow.push(`${JSON.stringify(unit)} ${t1.toFixed(0)}ms -> ${t2.toFixed(0)}ms`);
+        const suspicious = (t1: number, t2: number) => t2 > 100 && t2 / Math.max(t1, 1) > 10;
+        let t1 = run(n);
+        let t2 = run(n * 4);
+        if (suspicious(t1, t2)) {
+          // CI のランナーでは GC などで1回だけ遅くなることがある。疑わしいときだけ測り直し、最小値で判定する
+          // （本当に 2 乗の時間なら、何回測っても遅い）
+          t1 = Math.min(t1, run(n), run(n));
+          t2 = Math.min(t2, run(n * 4), run(n * 4));
+        }
+        if (suspicious(t1, t2)) slow.push(`${JSON.stringify(unit)} ${t1.toFixed(0)}ms -> ${t2.toFixed(0)}ms`);
       }
     }
     expect(slow).toEqual([]);

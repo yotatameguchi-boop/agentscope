@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { VERSION } from '../src/version.js';
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const skill = read('skills/safety-check/SKILL.md');
+// Windows では改行が CRLF で取り出されることがある
+const skill = read('skills/safety-check/SKILL.md').replace(/\r\n/g, '\n');
 const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(skill)?.[1] ?? '';
 const fields = Object.fromEntries(
   frontmatter.split('\n').map((l) => {
