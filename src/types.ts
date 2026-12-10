@@ -57,7 +57,7 @@ export type FileStatus =
   | 'parsed' // 解析できた
   | 'parse-error' // JSON/JSONC として読めなかった、または想定外の形
   | 'skipped' // 安全上の理由などで読まなかった（シンボリックリンク、サイズ超過など）
-  | 'unsupported'; // 存在は検出したが v0.1 では解析対象外
+  | 'unsupported'; // 存在は検出したが解析対象外
 
 export interface ConfigFile {
   agent: AgentId;

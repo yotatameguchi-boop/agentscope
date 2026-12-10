@@ -39,6 +39,27 @@ npm link   # optional: makes the agentscope command available
 
 Without `npm link`, run it with `node dist/cli.js`.
 
+## Just ask your AI (Claude Code plugin)
+
+You can run the check by simply asking Claude Code, without learning the command line. The result is explained in plain language with suggested fixes, and settings are changed only after you say yes.
+
+1. Install the plugin once by running these two lines in a terminal:
+
+   ```bash
+   claude plugin marketplace add yotatameguchi-boop/agentscope
+   claude plugin install agentscope@agentscope
+   ```
+
+2. Open Claude Code in the project you want to check and ask:
+
+   > Are the AI settings in this project safe? Please check.
+
+   Typing `/agentscope:safety-check` does the same.
+
+- Requires Node.js 22.12 or later (for `npx`). The first run downloads agentscope-audit from npm.
+- The check is read-only: it never changes settings, never starts the AI agent or MCP servers, and never sends results anywhere.
+- The skill itself is [skills/safety-check/SKILL.md](skills/safety-check/SKILL.md). It uses only [Agent Skills](https://agentskills.io) standard fields, so other tools that support skills may be able to use it if you copy the folder into that tool's skills folder.
+
 ## Usage
 
 ```bash

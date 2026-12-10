@@ -1,0 +1,13 @@
+{
+  "name": "agentscope",
+  "description": "AgentScope: a plain-language safety check for AI coding agent permissions",
+  "owner": { "name": "yotatameguchi-boop" },
+  "plugins": [
+    {
+      "name": "agentscope",
+      "source": "./",
+      "description": "Ask your AI agent to check whether its permission settings are safe, and get the answer in plain language",
+      "category": "security"
+    }
+  ]
+}

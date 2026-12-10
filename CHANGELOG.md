@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Claude Code plugin (`.claude-plugin/`) with the `safety-check` skill: ask Claude Code "is my setup safe?" and it runs the published CLI (version pinned, read-only) and explains the result in plain language, offering fixes that are applied only with your consent. Install with `claude plugin marketplace add yotatameguchi-boop/agentscope` and `claude plugin install agentscope@agentscope`
+
+### Changed
+
+- Removed the outdated "in v0.1" wording from "not analyzed" messages
+
 ## 0.3.0 (2026-12-10)
 
 ### Added

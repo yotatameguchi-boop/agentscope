@@ -1,0 +1,9 @@
+{
+  "name": "agentscope",
+  "description": "Ask your AI agent to check whether its own permission settings are safe, and get the answer in plain language. Uses the read-only AgentScope CLI (npm: agentscope-audit).",
+  "version": "0.3.0",
+  "author": { "name": "yotatameguchi-boop" },
+  "homepage": "https://github.com/yotatameguchi-boop/agentscope",
+  "repository": "https://github.com/yotatameguchi-boop/agentscope",
+  "license": "Apache-2.0"
+}

@@ -39,6 +39,27 @@ npm link   # agentscope コマンドとして使えるようにする（任意�
 
 `npm link` をしない場合は `node dist/cli.js` で実行できます。
 
+## AI に頼むだけで使う（Claude Code プラグイン）
+
+コマンドに慣れていなくても、Claude Code に頼むだけでチェックできます。結果は専門用語を使わずに説明され、直し方も提案されます（設定を書き換えるのは、あなたが「はい」と答えたときだけです）。
+
+1. ターミナルで次の2行を実行して、プラグインを入れます（最初の1回だけ）。
+
+   ```bash
+   claude plugin marketplace add yotatameguchi-boop/agentscope
+   claude plugin install agentscope@agentscope
+   ```
+
+2. チェックしたいプロジェクトで Claude Code を開き、こう頼みます。
+
+   > このプロジェクトのAIの設定って安全？チェックして
+
+   `/agentscope:safety-check` と入力しても同じです。
+
+- Node.js 22.12 以降が必要です（`npx` を使うため）。初回だけ npm から agentscope-audit を取得します。
+- チェックは読み取りだけで、設定ファイルの変更・AI や MCP サーバーの起動・結果の外部送信はしません。
+- スキル本体は [skills/safety-check/SKILL.md](skills/safety-check/SKILL.md) です。[Agent Skills](https://agentskills.io) 標準の項目だけで書いているので、スキルに対応した他のツールでも、そのツールのスキル用フォルダにこのフォルダをコピーすれば使える場合があります。
+
 ## 使い方
 
 ```bash

@@ -149,32 +149,32 @@ const IGNORED_SETTINGS_KEYS = new Set([
   'modelPicker', 'spellcheck', 'vimInsertModeRemaps', 'syncClaudeAiPlugins', 'syncClaudeAiSkills', 'useAutoModeDuringPlan',
 ]);
 
-/** 実行やネットワークに関わるが、v0.1 では中身を解析しないキー */
+/** 実行やネットワークに関わるが、中身を解析しないキー */
 const UNANALYZED_SECURITY_KEYS: Record<string, Text> = {
-  hooks: tx('フック（自動実行されるコマンド）は v0.1 では解析しません', 'Hooks (automatically executed commands) are not analyzed in v0.1'),
-  statusLine: tx('ステータスライン用のコマンドは v0.1 では解析しません', 'The status line command is not analyzed in v0.1'),
-  fileSuggestion: tx('ファイル候補用のコマンドは v0.1 では解析しません', 'The file suggestion command is not analyzed in v0.1'),
-  enabledPlugins: tx('プラグインが追加する権限・MCP サーバーは v0.1 では解析しません', 'Permissions and MCP servers added by plugins are not analyzed in v0.1'),
-  extraKnownMarketplaces: tx('プラグインのマーケットプレイス設定は v0.1 では解析しません', 'Plugin marketplace settings are not analyzed in v0.1'),
-  awsAuthRefresh: tx('認証更新コマンドは v0.1 では解析しません', 'The auth refresh command is not analyzed in v0.1'),
-  awsCredentialExport: tx('認証情報出力コマンドは v0.1 では解析しません', 'The credential export command is not analyzed in v0.1'),
-  otelHeadersHelper: tx('ヘッダー生成コマンドは v0.1 では解析しません', 'The header helper command is not analyzed in v0.1'),
-  allowedHttpHookUrls: tx('フックの通信先設定は v0.1 では解析しません', 'Hook URL settings are not analyzed in v0.1'),
-  httpHookAllowedEnvVars: tx('フックに渡す環境変数の設定は v0.1 では解析しません', 'Environment variables passed to hooks are not analyzed in v0.1'),
-  gcpAuthRefresh: tx('認証更新コマンドは v0.1 では解析しません', 'The auth refresh command is not analyzed in v0.1'),
-  customHeadersHelper: tx('ヘッダー生成コマンドは v0.1 では解析しません', 'The header helper command is not analyzed in v0.1'),
-  processWrapper: tx('起動を包むコマンドは v0.1 では解析しません', 'The process wrapper command is not analyzed in v0.1'),
+  hooks: tx('フック（自動実行されるコマンド）は解析しません', 'Hooks (automatically executed commands) are not analyzed'),
+  statusLine: tx('ステータスライン用のコマンドは解析しません', 'The status line command is not analyzed'),
+  fileSuggestion: tx('ファイル候補用のコマンドは解析しません', 'The file suggestion command is not analyzed'),
+  enabledPlugins: tx('プラグインが追加する権限・MCP サーバーは解析しません', 'Permissions and MCP servers added by plugins are not analyzed'),
+  extraKnownMarketplaces: tx('プラグインのマーケットプレイス設定は解析しません', 'Plugin marketplace settings are not analyzed'),
+  awsAuthRefresh: tx('認証更新コマンドは解析しません', 'The auth refresh command is not analyzed'),
+  awsCredentialExport: tx('認証情報出力コマンドは解析しません', 'The credential export command is not analyzed'),
+  otelHeadersHelper: tx('ヘッダー生成コマンドは解析しません', 'The header helper command is not analyzed'),
+  allowedHttpHookUrls: tx('フックの通信先設定は解析しません', 'Hook URL settings are not analyzed'),
+  httpHookAllowedEnvVars: tx('フックに渡す環境変数の設定は解析しません', 'Environment variables passed to hooks are not analyzed'),
+  gcpAuthRefresh: tx('認証更新コマンドは解析しません', 'The auth refresh command is not analyzed'),
+  customHeadersHelper: tx('ヘッダー生成コマンドは解析しません', 'The header helper command is not analyzed'),
+  processWrapper: tx('起動を包むコマンドは解析しません', 'The process wrapper command is not analyzed'),
   policyHelper: tx('管理設定を生成するコマンドは実行・解析しません（その出力が唯一の管理設定になります）', 'The policy helper is neither run nor analyzed (its output becomes the only managed settings)'),
-  sshConfigs: tx('SSH 接続先の設定は v0.1 では解析しません', 'SSH connection settings are not analyzed in v0.1'),
-  sshHostCommands: tx('SSH 接続時のコマンドは v0.1 では解析しません', 'SSH host commands are not analyzed in v0.1'),
-  skipWebFetchPreflight: tx('WebFetch の事前確認を省く設定は v0.1 では判定しません', 'Skipping the WebFetch preflight check is not assessed in v0.1'),
-  allowManagedHooksOnly: tx('管理設定によるフックの制限は v0.1 では照合しません', 'Managed-only hook restrictions are not matched in v0.1'),
-  allowManagedMcpServersOnly: tx('管理設定による MCP サーバーの制限は v0.1 では照合しません', 'Managed-only MCP server restrictions are not matched in v0.1'),
-  managedMcpServers: tx('管理設定で配布する MCP サーバーは v0.1 では解析しません', 'MCP servers deployed through managed settings are not analyzed in v0.1'),
-  strictKnownMarketplaces: tx('プラグインのマーケットプレイス制限は v0.1 では照合しません', 'Plugin marketplace restrictions are not matched in v0.1'),
-  blockedMarketplaces: tx('プラグインのマーケットプレイス制限は v0.1 では照合しません', 'Plugin marketplace restrictions are not matched in v0.1'),
-  autoMode: tx('auto モードの分類器の設定は v0.1 では解析しません', 'Auto mode classifier settings are not analyzed in v0.1'),
-  worktree: tx('worktree の設定は v0.1 では解析しません', 'Worktree settings are not analyzed in v0.1'),
+  sshConfigs: tx('SSH 接続先の設定は解析しません', 'SSH connection settings are not analyzed'),
+  sshHostCommands: tx('SSH 接続時のコマンドは解析しません', 'SSH host commands are not analyzed'),
+  skipWebFetchPreflight: tx('WebFetch の事前確認を省く設定は判定しません', 'Skipping the WebFetch preflight check is not assessed'),
+  allowManagedHooksOnly: tx('管理設定によるフックの制限は照合しません', 'Managed-only hook restrictions are not matched'),
+  allowManagedMcpServersOnly: tx('管理設定による MCP サーバーの制限は照合しません', 'Managed-only MCP server restrictions are not matched'),
+  managedMcpServers: tx('管理設定で配布する MCP サーバーは解析しません', 'MCP servers deployed through managed settings are not analyzed'),
+  strictKnownMarketplaces: tx('プラグインのマーケットプレイス制限は照合しません', 'Plugin marketplace restrictions are not matched'),
+  blockedMarketplaces: tx('プラグインのマーケットプレイス制限は照合しません', 'Plugin marketplace restrictions are not matched'),
+  autoMode: tx('auto モードの分類器の設定は解析しません', 'Auto mode classifier settings are not analyzed'),
+  worktree: tx('worktree の設定は解析しません', 'Worktree settings are not analyzed'),
   mcpServers: tx(
     'settings.json 内の mcpServers は Claude Code の MCP 設定の場所ではないため解析しません（.mcp.json または ~/.claude.json を使います）',
     'mcpServers in settings.json is not where Claude Code reads MCP config, so it is not analyzed (.mcp.json or ~/.claude.json is used)',
@@ -279,7 +279,7 @@ export function parseClaudeSettings(ctx: ParseContext, json: unknown): ClaudePar
       case 'allowedMcpServers':
       case 'deniedMcpServers':
         pushSetting(ctx, out, key, describeScalar(value), ptr);
-        out.unparsed.push(unparsed(ctx, ptr, tx('MCP サーバーの許可・拒否リストの中身は v0.1 では照合しません', 'MCP server allow/deny lists are not matched in v0.1')));
+        out.unparsed.push(unparsed(ctx, ptr, tx('MCP サーバーの許可・拒否リストの中身は照合しません', 'MCP server allow/deny lists are not matched')));
         break;
       case 'skipDangerousModePermissionPrompt':
       case 'skipAutoPermissionPrompt':
@@ -317,7 +317,7 @@ export function parseClaudeSettings(ctx: ParseContext, json: unknown): ClaudePar
         if (IGNORED_SETTINGS_KEYS.has(key)) break;
         if (AUTO_EXEC_KEYS.has(key)) pushSetting(ctx, out, key, describeAutoExec(key, value), ptr);
         if (key in UNANALYZED_SECURITY_KEYS) out.unparsed.push(unparsed(ctx, ptr, UNANALYZED_SECURITY_KEYS[key]!));
-        else out.unparsed.push(unparsed(ctx, ptr, tx('AgentScope が知らない設定キーです（v0.1 では解析しません）', 'Setting key not known to AgentScope (not analyzed in v0.1)')));
+        else out.unparsed.push(unparsed(ctx, ptr, tx('AgentScope が知らない設定キーです', 'Setting key not known to AgentScope')));
     }
   }
   return out;
@@ -369,12 +369,12 @@ function parseSandbox(ctx: ParseContext, value: unknown, out: ParsedConfig) {
   for (const key of Object.keys(value)) {
     if (key === 'network' && isPlainObject(value.network)) {
       for (const k of Object.keys(value.network)) {
-        if (k !== 'allowedDomains') out.unparsed.push(unparsed(ctx, joinPointer('sandbox.network', k), tx('サンドボックスの詳細設定は v0.1 では解析しません', 'Detailed sandbox settings are not analyzed in v0.1')));
+        if (k !== 'allowedDomains') out.unparsed.push(unparsed(ctx, joinPointer('sandbox.network', k), tx('サンドボックスの詳細設定は解析しません', 'Detailed sandbox settings are not analyzed')));
       }
       continue;
     }
     if (!known.includes(key)) {
-      out.unparsed.push(unparsed(ctx, joinPointer('sandbox', key), tx('サンドボックスの詳細設定は v0.1 では解析しません', 'Detailed sandbox settings are not analyzed in v0.1')));
+      out.unparsed.push(unparsed(ctx, joinPointer('sandbox', key), tx('サンドボックスの詳細設定は解析しません', 'Detailed sandbox settings are not analyzed')));
     }
   }
 }
