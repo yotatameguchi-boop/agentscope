@@ -43,13 +43,18 @@ agentscope scan --format json      # JSON で出力
 agentscope scan --include-global   # ユーザー単位の設定も分析
 agentscope scan --launch "claude -p --dangerously-skip-permissions"   # 起動コマンドも分析（実行はしない）
 agentscope scan --include-env      # 実行中のシェルの環境変数も分析
+agentscope scan --fail-on high     # HIGH があれば終了コード 1（CI 向け）
+agentscope scan --format sarif > agentscope.sarif   # GitHub の Code scanning 向け
 agentscope --help
 ```
 
 | オプション | 説明 | 既定値 |
 | --- | --- | --- |
 | `-a, --agent <claude\|cursor\|all>` | 対象エージェント | `all` |
-| `-f, --format <text\|json>` | 出力形式 | `text` |
+| `-f, --format <text\|json\|sarif>` | 出力形式（[SARIF 出力](#sarif-出力)を参照） | `text` |
+| `--fail-on <high\|medium\|low\|info\|none>` | 指定した重要度以上の検出があれば終了コード `1` で終える。除外した検出は数えない | `none` |
+| `--ignore-file <path>` | 除外リストのファイル（[除外リスト](#除外リスト)を参照） | `.agentscope-ignore.json` があれば使う |
+| `--no-ignore-file` | 除外リストを使わない | 使う |
 | `-g, --include-global` | ホームディレクトリのユーザー設定も読む | 読まない |
 | `--no-color` | 色を付けない（`NO_COLOR` 環境変数でも無効化） | TTY のとき色付き |
 | `--lang <ja\|en>` | 表示言語（レポート・JSON・ヘルプ） | 環境から判定 |
@@ -59,7 +64,57 @@ agentscope --help
 
 表示言語は `--lang` を最優先し、次に環境変数 `AGENTSCOPE_LANG`、`LC_ALL` / `LC_MESSAGES` / `LANG` の順で判定します。日本語のロケールなら日本語、それ以外は英語です。
 
-終了コードは、分析できたとき（検出の有無によらない。`--help` / `--version` も含む）`0`、不正なオプション・対象ディレクトリが見つからない・ディレクトリではないなどのエラー時に `2` です。
+終了コードは次のとおりです。
+
+| 終了コード | 意味 |
+| --- | --- |
+| `0` | 分析できた（`--fail-on` を指定しなければ検出の有無によらない。`--help` / `--version` も含む） |
+| `1` | `--fail-on` で指定した重要度以上の検出があった |
+| `2` | エラー（不正なオプション、対象ディレクトリが見つからない、除外リストが読めない・形式が正しくない など） |
+
+### CI で使う
+
+プルリクエストごとに実行し、HIGH の検出があれば失敗させる例です（GitHub Actions）。
+
+```yaml
+- run: npx agentscope scan --fail-on high
+```
+
+結果を GitHub の Code scanning（セキュリティタブ・差分への注釈）に表示する場合は、SARIF で出力してアップロードします。
+
+```yaml
+- run: npx agentscope scan --format sarif > agentscope.sarif
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: agentscope.sarif
+```
+
+### 除外リスト
+
+承知の上で許可している検出は、対象ディレクトリの `.agentscope-ignore.json` に書くと除外できます。
+
+```jsonc
+{
+  "version": 1,
+  "ignore": [
+    // rule と reason は必須。file / pointer / evidence は指定したものがすべて一致したときだけ除外する
+    { "rule": "R001", "file": ".claude/settings.json", "evidence": "Bash(python3 *)", "reason": "データ処理スクリプトの実行に必要" }
+  ]
+}
+```
+
+- `pointer`（`permissions.allow[3]` など）は配列の順番が変わるとずれるため、`evidence`（検出に表示される設定値）で指定するのがおすすめです。R004（認証情報）は値を表示しないため、`file` と `pointer` で指定します
+- 除外した検出は**消さずに**、件数・内容・理由をレポートの「除外した検出」に表示します。SARIF では `suppressions` を付けて出力します。リポジトリに除外リストを足すだけで危険な設定を隠せないようにするためです
+- どの検出にも当てはまらなかった項目も表示します（設定を直した後の消し忘れに気づけるように）
+- 既定の場所のファイルは対象ディレクトリの中だけを読みます（シンボリックリンクで外を指していればエラー）。形式が正しくない場合もエラー（終了コード `2`）にして、黙って無視はしません
+
+### SARIF 出力
+
+`--format sarif` は [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) 形式で出力します。
+
+- 重要度は HIGH → `error`、MEDIUM → `warning`、LOW / INFO → `note` に対応させます。元の重要度は `properties.agentscopeLevel` に入ります
+- 対象ディレクトリ内の設定ファイルは相対パスと行番号で示します。ユーザー設定（`~/...`）・管理設定・起動オプション・環境変数に由来する検出は、絶対パスを出さずに論理的な位置（`~/.claude/settings.json:permissions.allow[0]` など）で示します。GitHub の Code scanning では、これらは差分への注釈として表示されない場合があります
+- 検出ごとに `partialFingerprints` を付け、同じ検出をまたいで追跡できるようにしています
 
 ### 出力例
 
@@ -257,9 +312,11 @@ Claude Code は管理設定を複数の配布元から読みます。優先順�
   "settings": [{ "key": "permissions.defaultMode", "value": "bypassPermissions", ... }],
   "mcpServers": [{ "name": "github", "transport": "stdio", "commandName": "npx", "envNames": ["GITHUB_TOKEN"], "approval": "approved", "toolPermissions": "unknown", ... }],
   "launches": [{ "agent": "claude-code", "executable": "claude", "source": { "file": "package.json", "pointer": "scripts.ai" }, "options": [{ "flag": "--dangerously-skip-permissions" }], ... }],
-  "findings": [{ "ruleId": "R001", "level": "HIGH", "reason": "...", "file": "...", "pointer": "...", "evidence": "...", "recommendation": "...", "originalLevel": "HIGH (only when lowered)", "effectNote": "..." }],
+  "findings": [{ "ruleId": "R001", "level": "HIGH", "reason": "...", "file": "...", "pointer": "...", "line": 5, "evidence": "...", "recommendation": "...", "originalLevel": "HIGH (only when lowered)", "effectNote": "..." }],
+  "suppressed": [{ "ruleId": "R001", "...": "...", "suppression": { "file": ".agentscope-ignore.json", "index": 0, "reason": "..." } }],
+  "ignoreFile": { "file": ".agentscope-ignore.json", "entries": 2, "unused": [1] },
   "unparsed": [{ "file": ".claude/settings.json", "pointer": "hooks", "reason": "..." }],
-  "summary": { "files": 3, "rules": 12, "mcpServers": 3, "launches": 1, "findings": { "HIGH": 1, "MEDIUM": 2, "LOW": 0, "INFO": 1 } },
+  "summary": { "files": 3, "rules": 12, "mcpServers": 3, "launches": 1, "findings": { "HIGH": 1, "MEDIUM": 2, "LOW": 0, "INFO": 1 }, "suppressed": 1 },
   "disclaimer": "..."
 }
 ```

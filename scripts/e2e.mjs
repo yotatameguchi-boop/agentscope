@@ -26,6 +26,13 @@ const cases = [
   [['no-such-command'], 2],
   [['scan', fixture, '--include-env', '--format', 'json'], 0],
   [['scan', fixture, '--launch', 'claude --dangerously-skip-permissions -p hi', '--launch', 'agent --force'], 0],
+  // --fail-on: 閾値以上の検出があれば 1、エラーは 2 のまま
+  [['scan', fixture, '--fail-on', 'high'], 1],
+  [['scan', fixture, '--fail-on', 'none'], 0],
+  [['scan', fixture, '--format', 'sarif', '--fail-on', 'medium'], 1],
+  [['scan', fixture, '--fail-on', 'critical'], 2],
+  [['scan', fixture, '--ignore-file', path.join(root, 'no-such-ignore.json')], 2],
+  [['scan', path.join(root, 'test', 'fixtures', 'clean-project'), '--fail-on', 'low'], 0],
 ];
 for (const [args, code] of cases) {
   const r = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
@@ -39,6 +46,13 @@ try {
   parsed = JSON.parse(json.stdout);
 } catch {}
 check('JSON output parses', parsed !== undefined);
+
+const sarif = spawnSync(process.execPath, [cli, 'scan', fixture, '--format', 'sarif'], { encoding: 'utf8' });
+let sarifDoc;
+try {
+  sarifDoc = JSON.parse(sarif.stdout);
+} catch {}
+check('SARIF output parses', sarifDoc?.version === '2.1.0' && Array.isArray(sarifDoc.runs?.[0]?.results));
 
 // 読み手が1行で閉じても、EPIPE のスタックトレースを出さずに終える。
 // パイプのバッファ（数十KB）に収まらないよう、ルールを大量に持つ一時プロジェクトを使う

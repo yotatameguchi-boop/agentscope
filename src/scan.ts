@@ -26,6 +26,8 @@ import { runRules } from './rules/index.js';
 import type { AgentId, ConfigFile, LaunchCommand, LocalizedScanResult, ParsedConfig, RiskLevel, ScanResult } from './types.js';
 import { isPlainObject, parseJsonc } from './util/jsonc.js';
 import { safeReadFile } from './util/safeRead.js';
+import { lineLocator } from './util/location.js';
+import { applySuppressions, DEFAULT_IGNORE_FILE, IgnoreFileError, parseIgnoreFile, type IgnoreEntry } from './suppress.js';
 import { VERSION } from './version.js';
 
 export interface ScanOptions {
@@ -52,6 +54,11 @@ export interface ScanOptions {
    * 権限・安全性に関わる変数（env/catalog.ts）だけを見て、秘密情報の値は保持しない
    */
   env?: boolean | NodeJS.ProcessEnv;
+  /**
+   * 除外リスト。undefined なら対象ディレクトリの .agentscope-ignore.json があれば使う。
+   * 文字列ならそのファイルを使い（見つからなければエラー）、false なら使わない
+   */
+  ignoreFile?: string | false;
 }
 
 export const DISCLAIMER = tx(
@@ -100,6 +107,8 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
   const candidates = await discoverCandidates({ root, home, agents, includeGlobal, managedDir, mdmPaths });
   /** 管理設定の配布元ごとの情報（どれが使われるかの判定に使う） */
   const managedSources: ManagedSourceInfo[] = [];
+  /** 検出の行番号を求めるための、JSON 形式の設定ファイルの本文（表示用パスごと） */
+  const fileTexts = new Map<string, string>();
   for (const c of candidates) {
     const displayPath = toDisplayPath(c.path, root, home);
     const read = await safeReadFile(c.path, { confineTo: c.confineTo });
@@ -133,6 +142,7 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
       continue;
     }
 
+    if (c.kind !== 'claude-plist') fileTexts.set(displayPath, read.text);
     // 内容を JSON の値にする（plist は自前で変換する）
     let value: unknown;
     if (c.kind === 'claude-plist') {
@@ -257,7 +267,18 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
   applyPrecedence(rules, settings, managedSelection);
   resolveClaudeMcpApproval(mcpServers, approvalHints, effectiveEnableAll(settings) ?? null);
 
-  const findings = runRules({ agents, files, rules, settings, mcpServers, secretHits, home, includeGlobal, platform: opts.platform ?? process.platform });
+  const allFindings = runRules({ agents, files, rules, settings, mcpServers, secretHits, home, includeGlobal, platform: opts.platform ?? process.platform });
+  const locators = new Map<string, ReturnType<typeof lineLocator>>();
+  for (const f of allFindings) {
+    const text = fileTexts.get(f.file);
+    if (text === undefined) continue;
+    if (!locators.has(f.file)) locators.set(f.file, lineLocator(text));
+    const line = locators.get(f.file)!(f.pointer);
+    if (line !== undefined) f.line = line;
+  }
+
+  const ignore = await loadIgnore(opts.ignoreFile, root, home);
+  const { kept: findings, suppressed, unused } = ignore ? applySuppressions(allFindings, ignore.entries, ignore.file) : { kept: allFindings, suppressed: [], unused: [] };
   const counts: Record<RiskLevel, number> = { HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 };
   for (const f of findings) counts[f.level]++;
 
@@ -273,10 +294,33 @@ async function scanInner(opts: ScanOptions, vault: ReadonlySet<string>): Promise
     mcpServers,
     launches,
     findings,
+    suppressed,
+    ignoreFile: ignore ? { file: ignore.file, entries: ignore.entries.length, unused } : undefined,
     unparsed,
-    summary: { files: files.length, rules: rules.length, mcpServers: mcpServers.length, launches: launches.length, findings: counts },
+    summary: { files: files.length, rules: rules.length, mcpServers: mcpServers.length, launches: launches.length, findings: counts, suppressed: suppressed.length },
     disclaimer: DISCLAIMER,
   }, vault);
+}
+
+/** 除外リストを読む。既定の場所になければ使わない。明示したファイルが読めなければエラー */
+async function loadIgnore(option: string | false | undefined, root: string, home: string): Promise<{ file: string; entries: IgnoreEntry[] } | undefined> {
+  if (option === false) return undefined;
+  const explicit = option !== undefined;
+  const p = explicit ? path.resolve(option) : path.join(root, DEFAULT_IGNORE_FILE);
+  const file = toDisplayPath(p, root, home);
+  // 既定の場所はリポジトリの中だけを読む（リンクで外のファイルを指していても追わない）
+  const read = await safeReadFile(p, explicit ? {} : { confineTo: root });
+  if (!read.ok) {
+    if (read.missing && !explicit) return undefined;
+    const why = read.missing ? tx('見つかりません', 'not found') : read.reason;
+    throw new AgentScopeError(tx(`除外リスト ${file} を読めません: ${why.ja}`, `Cannot read the ignore file ${file}: ${why.en}`));
+  }
+  try {
+    return { file, entries: parseIgnoreFile(read.text, file) };
+  } catch (err) {
+    if (err instanceof IgnoreFileError) throw new AgentScopeError(err.text);
+    throw err;
+  }
 }
 
 /** Claude Code の管理設定ファイルの置き場所 https://code.claude.com/docs/en/managed-settings */

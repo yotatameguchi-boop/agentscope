@@ -58,6 +58,10 @@ interface Labels {
   ruleStatus: Record<Exclude<EffectStatus, 'active'>, string>;
   effect2: string;
   originally: (level: string) => string;
+  hSuppressed: (n: number, file: string) => string;
+  suppressedReason: string;
+  unusedIgnores: (idx: string) => string;
+  suppressedSummary: (n: number) => string;
 }
 
 const LABELS: Record<Lang, Labels> = {
@@ -103,6 +107,10 @@ const LABELS: Record<Lang, Labels> = {
     ruleStatus: { ignored: '無効', overridden: '打ち消し' },
     effect2: '有効性',
     originally: (l) => `（本来は ${l}）`,
+    hSuppressed: (n, file) => `除外した検出（${n} 件、${file} による）`,
+    suppressedReason: '除外の理由',
+    unusedIgnores: (idx) => `どの検出にも当てはまらなかった項目: ${idx}（不要なら削除してください）`,
+    suppressedSummary: (n) => `  除外: ${n}`,
   },
   en: {
     scope: { project: 'project, shared', 'project-local': 'project, personal', user: 'user-wide', managed: 'organization-managed', cli: 'launch option', shell: 'environment' },
@@ -146,6 +154,10 @@ const LABELS: Record<Lang, Labels> = {
     ruleStatus: { ignored: 'not applied', overridden: 'neutralized' },
     effect2: 'Effect',
     originally: (l) => ` (originally ${l})`,
+    hSuppressed: (n, file) => `Suppressed findings (${n}, by ${file})`,
+    suppressedReason: 'Reason for suppressing',
+    unusedIgnores: (idx) => `Entries that matched no finding: ${idx} (consider removing them)`,
+    suppressedSummary: (n) => `  Suppressed: ${n}`,
   },
 };
 
@@ -172,7 +184,8 @@ export function renderTerminal(input: LocalizedScanResult, opts: TerminalOptions
   const f = result.summary.findings;
   lines.push(
     `${L.summary(result.summary.files, result.summary.rules, result.summary.mcpServers)}  ${L.launchSummary(result.summary.launches)}  ` +
-      `${L.findings}: ${levelColor.HIGH(`HIGH ${f.HIGH}`)} / ${levelColor.MEDIUM(`MEDIUM ${f.MEDIUM}`)} / ${levelColor.LOW(`LOW ${f.LOW}`)} / ${levelColor.INFO(`INFO ${f.INFO}`)}`,
+      `${L.findings}: ${levelColor.HIGH(`HIGH ${f.HIGH}`)} / ${levelColor.MEDIUM(`MEDIUM ${f.MEDIUM}`)} / ${levelColor.LOW(`LOW ${f.LOW}`)} / ${levelColor.INFO(`INFO ${f.INFO}`)}` +
+      (result.summary.suppressed > 0 ? c.yellow(L.suppressedSummary(result.summary.suppressed)) : ''),
   );
 
   // ---- 設定ファイル
@@ -245,9 +258,22 @@ export function renderTerminal(input: LocalizedScanResult, opts: TerminalOptions
     lines.push(`  ${levelColor[x.level](`[${x.level}]`)}${orig} ${x.ruleId} ${x.title}  ${c.dim(`(${agentLabel(x.agent)})`)}`);
     lines.push(`      ${L.reason}: ${x.reason}`);
     if (x.effectNote) lines.push(`      ${L.effect2}: ${x.effectNote}`);
-    lines.push(`      ${L.location}: ${x.file}  ${x.pointer}`);
+    lines.push(`      ${L.location}: ${x.file}${x.line !== undefined ? `:${x.line}` : ''}  ${x.pointer}`);
     if (x.evidence) lines.push(`      ${L.evidence}: ${x.evidence}`);
     lines.push(`      ${L.fix}: ${x.recommendation}`);
+  }
+
+  // ---- 除外した検出（隠しきらず、件数・内容・理由を必ず表示する）
+  if (result.ignoreFile && (result.suppressed.length > 0 || result.ignoreFile.unused.length > 0)) {
+    h(L.hSuppressed(result.suppressed.length, result.ignoreFile.file));
+    for (const x of result.suppressed) {
+      lines.push(`  ${c.dim(`[${x.level}]`)} ${x.ruleId} ${x.title}  ${c.dim(`${x.file}${x.line !== undefined ? `:${x.line}` : ''} ${x.pointer}`)}`);
+      if (x.evidence) lines.push(c.dim(`      ${L.evidence}: ${x.evidence}`));
+      lines.push(c.dim(`      ${L.suppressedReason}: ${x.suppression.reason} (ignore[${x.suppression.index}])`));
+    }
+    if (result.ignoreFile.unused.length > 0) {
+      lines.push(c.yellow(`  ${L.unusedIgnores(result.ignoreFile.unused.map((i) => `ignore[${i}]`).join(', '))}`));
+    }
   }
 
   const recs = [...new Set(result.findings.filter((x) => x.level !== 'INFO').map((x) => x.recommendation))];

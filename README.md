@@ -44,13 +44,18 @@ agentscope scan --include-global   # also analyze user-level settings
 agentscope scan --lang en          # English output
 agentscope scan --launch "claude -p --dangerously-skip-permissions"   # also analyze a launch command (never executed)
 agentscope scan --include-env      # also analyze environment variables of the current shell
+agentscope scan --fail-on high     # exit with code 1 if there is a HIGH finding (for CI)
+agentscope scan --format sarif > agentscope.sarif   # for GitHub code scanning
 agentscope --help
 ```
 
 | Option | Description | Default |
 | --- | --- | --- |
 | `-a, --agent <claude\|cursor\|all>` | Agent to analyze | `all` |
-| `-f, --format <text\|json>` | Output format | `text` |
+| `-f, --format <text\|json\|sarif>` | Output format (see [SARIF output](#sarif-output)) | `text` |
+| `--fail-on <high\|medium\|low\|info\|none>` | Exit with code `1` if there is a finding at or above this level. Suppressed findings are not counted | `none` |
+| `--ignore-file <path>` | Ignore file to use (see [Ignore file](#ignore-file)) | `.agentscope-ignore.json` if present |
+| `--no-ignore-file` | Do not use an ignore file | use it |
 | `-g, --include-global` | Also read user-level settings in the home directory | off |
 | `--no-color` | Disable colors (`NO_COLOR` also works) | colored on a TTY |
 | `--lang <ja\|en>` | Language of the report, JSON, and help | detected |
@@ -60,7 +65,57 @@ agentscope --help
 
 The output language is chosen from `--lang`, then `AGENTSCOPE_LANG`, then `LC_ALL` / `LC_MESSAGES` / `LANG`. A Japanese locale selects Japanese; anything else selects English.
 
-The exit code is `0` when the analysis completes (whether or not anything was found, and also for `--help` / `--version`) and `2` on errors such as an invalid option, a missing target directory, or a target that is not a directory.
+Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The analysis completed (whether or not anything was found, unless `--fail-on` is given; also for `--help` / `--version`) |
+| `1` | There is a finding at or above the level given with `--fail-on` |
+| `2` | Error (an invalid option, a missing target directory, an unreadable or invalid ignore file, and so on) |
+
+### Using it in CI
+
+Run it on every pull request and fail when there is a HIGH finding (GitHub Actions):
+
+```yaml
+- run: npx agentscope scan --fail-on high
+```
+
+To show results in GitHub code scanning (the Security tab and annotations on the diff), write SARIF and upload it:
+
+```yaml
+- run: npx agentscope scan --format sarif > agentscope.sarif
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: agentscope.sarif
+```
+
+### Ignore file
+
+Findings you accept on purpose can be suppressed with `.agentscope-ignore.json` in the target directory:
+
+```jsonc
+{
+  "version": 1,
+  "ignore": [
+    // rule and reason are required. An entry applies only when every given field among file / pointer / evidence matches
+    { "rule": "R001", "file": ".claude/settings.json", "evidence": "Bash(python3 *)", "reason": "Needed to run data scripts" }
+  ]
+}
+```
+
+- `pointer` (such as `permissions.allow[3]`) shifts when the array order changes, so matching on `evidence` (the setting shown in the finding) is recommended. R004 (credentials) never shows the value, so match it with `file` and `pointer`
+- Suppressed findings are **not removed**: their count, contents, and reasons are listed under "Suppressed findings" in the report, and SARIF carries them with `suppressions`. This way, adding an ignore file to a repository cannot silently hide a risky setting
+- Entries that matched no finding are listed too, so stale entries are easy to spot after you fix a setting
+- The default file is read only inside the target directory (a symbolic link pointing outside is an error). An invalid file is also an error (exit code `2`) rather than being silently ignored
+
+### SARIF output
+
+`--format sarif` prints [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
+
+- Levels map as HIGH → `error`, MEDIUM → `warning`, LOW / INFO → `note`. The original level is in `properties.agentscopeLevel`
+- Config files inside the target directory are given as relative paths with line numbers. Findings from user settings (`~/...`), managed settings, launch options, and environment variables are given as logical locations (such as `~/.claude/settings.json:permissions.allow[0]`) without absolute paths. GitHub code scanning may not show these as annotations on the diff
+- Each result has `partialFingerprints` so the same finding can be tracked across runs
 
 ### Example output
 
@@ -258,9 +313,11 @@ Every finding has a rule ID, risk level, reason, source file, setting location (
   "settings": [{ "key": "permissions.defaultMode", "value": "bypassPermissions", ... }],
   "mcpServers": [{ "name": "github", "transport": "stdio", "commandName": "npx", "envNames": ["GITHUB_TOKEN"], "approval": "approved", "toolPermissions": "unknown", ... }],
   "launches": [{ "agent": "claude-code", "executable": "claude", "source": { "file": "package.json", "pointer": "scripts.ai" }, "options": [{ "flag": "--dangerously-skip-permissions" }], ... }],
-  "findings": [{ "ruleId": "R001", "level": "HIGH", "title": "...", "reason": "...", "file": "...", "pointer": "...", "evidence": "...", "recommendation": "...", "originalLevel": "HIGH (only when lowered)", "effectNote": "..." }],
+  "findings": [{ "ruleId": "R001", "level": "HIGH", "title": "...", "reason": "...", "file": "...", "pointer": "...", "line": 5, "evidence": "...", "recommendation": "...", "originalLevel": "HIGH (only when lowered)", "effectNote": "..." }],
+  "suppressed": [{ "ruleId": "R001", "...": "...", "suppression": { "file": ".agentscope-ignore.json", "index": 0, "reason": "..." } }],
+  "ignoreFile": { "file": ".agentscope-ignore.json", "entries": 2, "unused": [1] },
   "unparsed": [{ "file": ".claude/settings.json", "pointer": "hooks", "reason": "..." }],
-  "summary": { "files": 3, "rules": 12, "mcpServers": 3, "launches": 1, "findings": { "HIGH": 1, "MEDIUM": 2, "LOW": 0, "INFO": 1 } },
+  "summary": { "files": 3, "rules": 12, "mcpServers": 3, "launches": 1, "findings": { "HIGH": 1, "MEDIUM": 2, "LOW": 0, "INFO": 1 }, "suppressed": 1 },
   "disclaimer": "..."
 }
 ```

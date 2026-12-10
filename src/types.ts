@@ -1,3 +1,4 @@
+import type { SuppressedFinding } from './suppress.js';
 /**
  * AgentScope の共通データ形式。
  *
@@ -196,6 +197,8 @@ export interface Finding {
   file: string;
   /** 該当する設定項目（JSON 上の位置） */
   pointer: string;
+  /** 該当する設定項目のファイル内の行番号（1 始まり。特定できたときだけ） */
+  line?: number;
   /** 該当する設定値（秘密情報は含めない） */
   evidence?: string;
   recommendation: Text;
@@ -244,6 +247,10 @@ export interface ScanResult {
   mcpServers: McpServer[];
   launches: LaunchCommand[];
   findings: Finding[];
+  /** 除外リストで除外した検出（件数と理由は必ず出力に残す） */
+  suppressed: SuppressedFinding[];
+  /** 読み込んだ除外リスト */
+  ignoreFile?: { file: string; entries: number; unused: number[] };
   unparsed: UnparsedItem[];
   summary: {
     files: number;
@@ -251,6 +258,7 @@ export interface ScanResult {
     mcpServers: number;
     launches: number;
     findings: Record<RiskLevel, number>;
+    suppressed: number;
   };
   disclaimer: Text;
 }
